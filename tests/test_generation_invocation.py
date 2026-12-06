@@ -127,7 +127,8 @@ def guardian_harness(tmp_path,monkeypatch,action):
         raw=c.canonical_bytes(value);(gov/name).write_bytes(raw)
         return dict(path=name,sha256=c.digest(raw))
     plan=put('plan.json',dict(schema=g._CAMPAIGN_PLAN,profile_sha256=profile,entries=[entry]))
-    frontier=put('frontier.json',dict(schema=g._CAMPAIGN_FRONTIER,plan_sha256=plan['sha256'],next=0))
+    frontier=put('frontier.json',dict(schema=g._CAMPAIGN_FRONTIER,plan_sha256=plan['sha256'],next=0,last_sha256=None,attempt=None))
+    (gov/'frontier.json.lease').write_bytes(b'excluded guardian harness lease')
     raw=c.canonical_bytes(dict(schema=g._CAMPAIGN_REQUEST,plan_sha256=plan['sha256']))
     policy=c.canonical_bytes(dict(schema=g._CAMPAIGN_POLICY,approval=dict(root=str(gov)),plan=plan,
                                  frontier=frontier,end=1,max_wall_seconds=60))
@@ -137,7 +138,7 @@ def guardian_harness(tmp_path,monkeypatch,action):
     held=SimpleNamespace(identify=lambda path:('source','data-pipeline/pipeline/learned_comparison/generator.py',path))
     (run/'slot-00000-ack.json').write_bytes(c.canonical_bytes(dict(ordinal=0,request_sha256=c.digest(request),
                                                        deadline_monotonic_ns=time.monotonic_ns()+29*10**9)))
-    budget=GenerationBudget3([root],output=root,protected=[gov,run])
+    budget=GenerationBudget3([root],output=root,protected=[gov,run],frontier=gov/'frontier.json')
     def dispatch(received,custody):
         assert received==raw
         worker=sys.modules['softqp_runtime_custody']
@@ -242,13 +243,13 @@ def test_adversarial_caught_first_constructor_failure_cannot_enable_second_rng(t
     assert len(rng)==3  # first excluded construction only; no second factory/RNG entry
 
 
-@pytest.mark.parametrize('bad',['slot','ordinal','bool'])
+@pytest.mark.parametrize('bad',['slot','ordinal','bool','float'])
 def test_adversarial_wrong_controls_refuse_before_callback(tmp_path,bad):
     entered=[]
     with pytest.raises(c.ContractError):
         with invocation(tmp_path,lambda:entered.append(True)) as f:
             g._run_invocation(f.issued,replace(f.slot,unit=1) if bad=='slot' else f.slot,
-                              False if bad=='bool' else 1 if bad=='ordinal' else 0)
+                              False if bad=='bool' else 0.0 if bad=='float' else 1 if bad=='ordinal' else 0)
     assert entered==[]
 
 
@@ -323,3 +324,94 @@ def test_adversarial_actual_guardian_deadline_expiry_refuses_live_token(tmp_path
         monkeypatch.setitem(worker.check_source_construction.__globals__,'time',fake)
         worker.check_source_construction(token,phase='check',**check)
     with pytest.raises(ValueError,match='deadline'):guardian_harness(tmp_path,monkeypatch,action)
+
+
+def test_excluded_registered_constructor_reaches_one_survey_before_claim_observer(tmp_path,monkeypatch):
+    from pipeline.learned_comparison import authority as a
+    observed=[];claims=[];rng=[]
+    def action(worker,child,args):
+        holder=a.I1Authority();slot=g.SourceSlot(*args['slot'])
+        context=SimpleNamespace(allow_fixture=False,generator_sha256=g.generator_sha256())
+        protocol={'fixture':'EXCLUDED preclaim adapter control'}
+        policy=worker.read_active_policy(child,operation='generate-source',request_sha256=args['request_sha256'],
+                                        source_file=g._GENERATOR_FILE,profile_sha256=args['profile_sha256'])
+        scope=a._GeneratorWorkerScope(child,args['request_sha256'],c.digest(policy),args['slot'])
+        fake=SimpleNamespace(trust=SimpleNamespace(fixture_only=False),generator_scope=scope,
+                             operations={'generate-source'},runtime={'profile_sha256':args['profile_sha256']})
+        monkeypatch.setattr(a,'_ISSUED',{holder:fake})
+        monkeypatch.setattr(a,'require_i1',lambda authority,*p,**k:c.ensure(authority is holder,'foreign harness holder'))
+        monkeypatch.setattr(a,'_campaign_worker',lambda:worker)
+        def make():return g.generate_registered_unit(slot,context=context,protocol_ref=protocol,authority=holder)
+        issued=a.issue_source_invocation(holder,context=context,protocol_ref=protocol,callback=make,
+                    budget=args['budget'],ordinal=0,slot=args['slot'],plan_sha256=args['plan_sha256'])
+        @contextmanager
+        def authorize(*unused):yield issued
+        entry=g._campaign_entry({},slot)[0];budget=args['budget']
+        intent=c.canonical_bytes(dict(plan_sha256=args['plan_sha256'],ordinal=0,predecessor=None,**entry))
+        front=c.canonical_bytes(dict(schema=g._CAMPAIGN_FRONTIER,plan_sha256=args['plan_sha256'],next=0,
+                last_sha256=None,attempt=dict(ordinal=0,intent_sha256=c.digest(intent),ready_sha256=None)))
+        g._durable_write(budget.output/'intent.json',intent)
+        g._durable_write(budget.frontier,front,overwrite=True)
+        original=budget._audit
+        def trace(reason):observed.append(reason);return original(reason)
+        monkeypatch.setattr(budget,'_audit',trace)
+        def stop_claim(*p,**k):
+            claims.append(True)
+            raise c.ContractError('EXCLUDED stop before scientific claim and RNG')
+        monkeypatch.setattr(g,'claim_generator_draw',stop_claim)
+        monkeypatch.setattr(g,'_rng',lambda *p,**k:rng.append(True))
+        try:
+            with pytest.raises(c.ContractError,match='EXCLUDED stop'):
+                with g._authorize_invocation(authorize,context,args['plan_sha256'],0,slot,entry,monotonic()+30) as (run,check,token):
+                    g._arm_invocation(token,budget.output/'intent.json',intent,front)
+                    run()
+            assert observed==['pre-draw'] and claims==[True] and rng==[]
+        finally:a.close_source_invocation(issued)
+    with pytest.raises(ValueError,match='sticky'):guardian_harness(tmp_path,monkeypatch,action)
+    assert observed==['pre-draw'] and claims==[True] and rng==[]
+
+
+@pytest.mark.parametrize('attack',['authority','storage','numeric','clean'])
+def test_adversarial_direct_writer_requires_later_i1_numeric_and_fresh_storage(tmp_path,monkeypatch,attack):
+    unit=replace(g.generate_fixture_unit(g.SourceSlot('N01',0,'train',0)),fixture=False)
+    authority=object();g._REGISTERED_UNITS[unit]=(authority,unit.numeric_identity())
+    i1=[];writes=[];audits=[]
+    def current_i1(*p,**k):
+        i1.append(True)
+        if attack=='authority':raise g.RegistrationUnavailable('excluded expired writer I1')
+    monkeypatch.setattr(g,'require_i1',current_i1)
+    monkeypatch.setattr(g,'_write_unit',lambda *p,**k:writes.append(True))
+    expected=None if attack=='clean' else c.ContractError
+    @contextmanager
+    def outcome():
+        if expected:
+            with pytest.raises(expected):yield
+        else:yield
+    with outcome():
+        with invocation(tmp_path) as f:
+            original=f.budget._audit
+            def trace(reason):audits.append(reason);return original(reason)
+            monkeypatch.setattr(f.budget,'_audit',trace)
+            if attack=='numeric':unit.static['n']=999
+            if attack=='storage':Path(str(f.root/f.protocol['path'])+':foreign').write_bytes(b'excluded writer mutation')
+            g.write_registered_unit(unit,context=f.context,protocol_ref=f.protocol,authority=authority)
+    assert i1==([] if attack=='numeric' else [True])
+    assert writes==([True] if attack=='clean' else [])
+    if attack in ('storage','clean'):assert audits[0]=='explicit'
+    else:assert 'explicit' not in audits
+
+
+def test_adversarial_runner_cleanup_preserves_original_failure_after_real_release(tmp_path,monkeypatch):
+    def callback():raise RuntimeError('excluded original callback failure')
+    with pytest.raises(RuntimeError,match='original callback failure') as observed:
+        with invocation(tmp_path,callback) as f:
+            original=f.budget._leave_construction
+            def cleanup(issued):
+                original(issued)
+                raise c.ContractError('excluded cleanup error after actual release')
+            monkeypatch.setattr(f.budget,'_leave_construction',cleanup)
+            g._run_invocation(f.issued,f.slot,0)
+    assert 'cleanup error after actual release' in ' '.join(observed.value.__notes__)
+    assert f.budget._construction_current is None and not f.budget._lock.locked()
+    assert not f.budget._construction_lock.locked()
+    assert f.budget.opened_count==f.budget.closed_count
