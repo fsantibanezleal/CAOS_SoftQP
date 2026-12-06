@@ -399,6 +399,9 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
     def bind_source_construction(child,*,request_sha256,source_file,profile_sha256,ordinal,
                                  plan_sha256,slot,callback,budget,scope_epoch):
         try:
+            require(type(profile_sha256) is str and re.fullmatch("[0-9a-f]{64}",profile_sha256)
+                    and profile_sha256==args.expected_profile_sha256,
+                    "construction requires the exact approved profile digest")
             verify_active_worker(child,operation="generate-source",request_sha256=request_sha256,
                                  source_file=source_file,profile_sha256=profile_sha256)
             record=slot_record

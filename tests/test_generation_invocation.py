@@ -415,3 +415,86 @@ def test_adversarial_runner_cleanup_preserves_original_failure_after_real_releas
     assert f.budget._construction_current is None and not f.budget._lock.locked()
     assert not f.budget._construction_lock.locked()
     assert f.budget.opened_count==f.budget.closed_count
+
+
+@pytest.mark.parametrize('completion',['final','ordinary'])
+def test_adversarial_complete_audit_cannot_return_success_after_real_overlap_poison(tmp_path,monkeypatch,completion):
+    import threading,contextvars
+    root=tmp_path/'owned';root.mkdir();(root/'row').write_bytes(b'bound bytes')
+    budget=GenerationBudget3([root],output=root,protected=[])
+    reached=threading.Event();poisoned=threading.Event();errors=[];threads=[];armed=[False]
+    cap=budget._cap
+    def pause(*args,**kwargs):
+        value=cap(*args,**kwargs)
+        if armed[0]:
+            reached.set();assert poisoned.wait(4)
+        return value
+    monkeypatch.setattr(budget,'_cap',pause)
+    try:
+        with pytest.raises(c.ContractError):
+            with budget.scope():
+                copied=contextvars.copy_context()
+                def overlap():
+                    try:
+                        assert reached.wait(4)
+                        copied.run(budget.check,'owned-real-overlap')
+                    except BaseException as error:errors.append(error)
+                    finally:poisoned.set()
+                worker=threading.Thread(target=overlap);threads.append(worker);worker.start();armed[0]=True
+                if completion=='ordinary':
+                    with pytest.raises(c.ContractError):budget.check('ordinary')
+                    armed[0]=False
+    finally:
+        for worker in threads:worker.join(4)
+    assert all(not worker.is_alive() for worker in threads)
+    assert len(errors)==1 and isinstance(errors[0],c.ContractError) and budget.failure is not None
+    assert budget.opened_count==budget.closed_count
+    assert not budget._lock.locked() and not budget._construction_lock.locked()
+
+
+def test_adversarial_final_completion_rechecks_after_actual_audit_release(tmp_path,monkeypatch):
+    import threading,contextvars
+    root=tmp_path/'owned';root.mkdir();row=root/'row';row.write_bytes(b'bound bytes')
+    budget=GenerationBudget3([root],output=root,protected=[])
+    reached=threading.Event();poisoned=threading.Event();armed=[False];errors=[];threads=[]
+    release=budget._release;owner=threading.get_ident()
+    def pause():
+        release()
+        if armed[0] and threading.get_ident()==owner:
+            reached.set();assert poisoned.wait(4)
+    monkeypatch.setattr(budget,'_release',pause)
+    try:
+        with pytest.raises(c.ContractError):
+            with budget.scope():
+                copied=contextvars.copy_context()
+                def foreign_check():
+                    try:
+                        assert reached.wait(4)
+                        Path(str(row)+':late').write_bytes(b'foreign after actual release')
+                        copied.run(budget.check,'owned-late-fresh-check')
+                    except BaseException as error:errors.append(error)
+                    finally:poisoned.set()
+                worker=threading.Thread(target=foreign_check);threads.append(worker);worker.start();armed[0]=True
+    finally:
+        for worker in threads:worker.join(4)
+    assert all(not worker.is_alive() for worker in threads)
+    assert len(errors)==1 and isinstance(errors[0],c.ContractError) and budget.failure is not None
+    assert budget.opened_count==budget.closed_count
+
+
+@pytest.mark.parametrize('profile',[
+    pytest.param(None,id='missing'),pytest.param('',id='empty'),pytest.param('a'*63,id='short'),
+    pytest.param('A'*64,id='uppercase'),pytest.param('g'*64,id='nonhex'),
+    pytest.param(1,id='integer'),pytest.param(b'a'*64,id='bytes'),
+    pytest.param(type('ProfileString',(str,),{})('a'*64),id='subclass'),
+    pytest.param('b'*64,id='different')])
+def test_adversarial_guardian_requires_explicit_exact_profile(tmp_path,monkeypatch,profile):
+    called=[]
+    def action(worker,child,args):
+        changed={**args,'profile_sha256':profile,'callback':lambda:called.append(True)}
+        with pytest.raises(ValueError):worker.bind_source_construction(child,**changed)
+        # Even a caught bad assertion poisons the current slot; do not silently
+        # replace it with the internally expected digest and grant a new token.
+        with pytest.raises(ValueError):worker.bind_source_construction(child,**args)
+    with pytest.raises(ValueError):guardian_harness(tmp_path,monkeypatch,action)
+    assert called==[]

@@ -170,12 +170,18 @@ class GenerationBudget3:
         self.opened_count=0; self.closed_count=0; self.failure=None; self.admitted=False
         self._scope_live=False; self._scope_closed=False; self._current_tx=None; self._orphaned_holds=[]
         self._scope_epoch=object(); self._construction_lock=threading.Lock()
+        self._failure_lock=threading.Lock()
         self._construction_current=None; self._audit_busy=False; self._spent_intents=set()
         self.records={}; self.identities=set(); self.namespaces={}; self._lock=threading.Lock(); self.native=Native(); self.transactions=0
     def _healthy(self):
-        c.ensure(self.failure is None,'generation storage already failed: '+str(self.failure))
+        with self._failure_lock:
+            c.ensure(self.failure is None,'generation storage already failed: '+str(self.failure))
+    def _record_failure(self,error):
+        message=str(error)
+        with self._failure_lock:
+            if self.failure is None:self.failure=message
     def _fail(self,error):
-        if self.failure is None: self.failure=str(error)
+        self._record_failure(error)
         from .generation_validation_cache import fail_owner
         fail_owner(self)
     def _require_live(self):
@@ -191,18 +197,33 @@ class GenerationBudget3:
         except BaseException as error:
             self._fail(error); raise
     def _acquire(self,*,mutation=False):
+        acquired=False
         try:
             self._healthy(); self._require_live()
             with self._construction_lock:
-                c.ensure(not self._audit_busy,'overlapping generation reservation or audit refused')
-                c.ensure(not mutation or self._construction_current is None,
-                         'owned mutation during source construction refused')
-                self._audit_busy=True
+                try:
+                    self._healthy();self._require_live()
+                    c.ensure(not self._audit_busy,'overlapping generation reservation or audit refused')
+                    c.ensure(not mutation or self._construction_current is None,
+                             'owned mutation during source construction refused')
+                    self._audit_busy=True
+                except BaseException as error:
+                    # Publish refusal BEFORE releasing the gate used by scope
+                    # sealing; the exception handler cannot post a late poison.
+                    self._record_failure(error)
+                    raise
             if not self._lock.acquire(False):
-                with self._construction_lock: self._audit_busy=False
-                raise c.ContractError('overlapping generation reservation or audit refused')
+                error=c.ContractError('overlapping generation reservation or audit refused')
+                with self._construction_lock:
+                    self._record_failure(error);self._audit_busy=False
+                raise error
+            acquired=True
+            self._healthy();self._require_live()
         except BaseException as error:
-            self._fail(error); raise
+            if acquired:
+                self._record_failure(error)
+                self._release()
+            self._fail(error);raise
     def _release(self):
         self._lock.release()
         with self._construction_lock: self._audit_busy=False
@@ -312,9 +333,11 @@ class GenerationBudget3:
     def check(self,reason='explicit'):
         self._acquire()
         try:
-            return self._audit(reason)
+            value=self._audit(reason)
         finally:
             self._release()
+        self._healthy()
+        return value
     def _audit(self,reason):
         self._healthy(); started=monotonic()
         try:
@@ -325,7 +348,9 @@ class GenerationBudget3:
                 if row.directory: self._namespace(path)
             if self.pending_frontier is not None:
                 c.ensure(not os.path.lexists(self.pending_frontier),'orphaned generation frontier pending file refused')
-            return self._cap()
+            value=self._cap()
+            self._healthy()
+            return value
         except BaseException as error:
             self._fail(error); raise
         finally:
@@ -348,23 +373,33 @@ class GenerationBudget3:
         finally:
             original=sys.exception()
             close_errors=[]
-            seen=set()
-            for row in [*self.records.values(),*self._orphaned_holds]:
-                if not row.borrowed and row.handle not in seen:
-                    seen.add(row.handle)
-                    try:
-                        c.ensure(self.native.ident(row.handle)==row.identity,"generation closing handle identity changed")
-                        self.native.close(row.handle); self.closed_count+=1
-                    except BaseException as error:
-                        self._fail(error); close_errors.append(error)
-            self.records.clear(); self.identities.clear(); self.namespaces.clear(); self._orphaned_holds.clear()
-            self._scope_live=False; self._scope_closed=True; self._scope_epoch=None
-            self._construction_current=None; self._spent_intents.clear(); storage._ACTIVE.reset(token)
+            # Seal entry under the same short gate as native admission. Refusal
+            # is already recorded there; no new live query may race teardown.
+            with self._construction_lock:
+                if self._audit_busy or self._construction_current is not None:
+                    self._record_failure(c.ContractError("generation scope closed with an active operation"))
+                self._scope_live=False;self._scope_closed=True;self._scope_epoch=None
+            # Never hold the construction gate while acquiring the native lock.
+            # Any operation that entered before sealing must retire first.
+            with self._lock:
+                seen=set()
+                for row in [*self.records.values(),*self._orphaned_holds]:
+                    if not row.borrowed and row.handle not in seen:
+                        seen.add(row.handle)
+                        try:
+                            c.ensure(self.native.ident(row.handle)==row.identity,"generation closing handle identity changed")
+                            self.native.close(row.handle);self.closed_count+=1
+                        except BaseException as error:
+                            self._fail(error);close_errors.append(error)
+                self.records.clear();self.identities.clear();self.namespaces.clear();self._orphaned_holds.clear()
+            self._construction_current=None;self._spent_intents.clear();storage._ACTIVE.reset(token)
             if original is not None:
                 for error in close_errors:
                     original.add_note("generation custody close also failed: "+str(error))
             elif close_errors:
                 raise close_errors[0]
+            else:
+                self._healthy()
     @contextmanager
     def transaction(self,path,size,*,expected_sha256,publication,overwrite=False):
         self._acquire(mutation=True)
