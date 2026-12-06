@@ -10,6 +10,7 @@ from contextlib import ExitStack
 import ctypes as C
 from ctypes import wintypes as W
 from hashlib import sha256
+from functools import lru_cache
 import json
 import math
 import os
@@ -86,6 +87,7 @@ def abi_record():
             "function": "int32 __cdecl softqp_metadata_census_v2(const RequestV2*, ResultV2*)"}
 
 
+@lru_cache(maxsize=1)
 def windows():
     require(os.name == "nt", "metadata leaf requires Windows")
     root = Path(os.environ["SystemRoot"]) / "System32"
@@ -273,6 +275,47 @@ def microsoft_signature(value):
             and type(value["version"]) is str and value["version"], "native signature classification differs")
 
 
+
+def lexical_absolute(value):
+    require(type(value) is str and value, "native path field must be text")
+    path = Path(value)
+    require(path.is_absolute() and len(path.drive) == 2 and path.drive[1] == ":"
+            and all(part not in (".", "..") and part.rstrip(" .") == part
+                    and not any(ch in part for ch in '<>:"|?*\x00') for part in path.parts[1:]),
+            "native path field is not exact local absolute syntax")
+    return path
+
+
+def recipe_paths(compiler, sdk_root, sdk_version):
+    compiler, sdk_root = Path(compiler), Path(sdk_root)
+    require(compiler.name.casefold() == "cl.exe" and compiler.parent.name.casefold() == "x64"
+            and compiler.parent.parent.name.casefold() == "hostx64", "native compiler location differs")
+    require(type(sdk_version) is str and len(sdk_version.split(".")) == 4
+            and all(part.isdecimal() and part.isascii() for part in sdk_version.split(".")),
+            "native SDK version syntax differs")
+    msvc = compiler.parent.parents[2]
+    includes = [msvc / "include", sdk_root / "Include" / sdk_version / "ucrt",
+                sdk_root / "Include" / sdk_version / "shared", sdk_root / "Include" / sdk_version / "um"]
+    libraries = [msvc / "lib/x64", sdk_root / "Lib" / sdk_version / "ucrt/x64",
+                 sdk_root / "Lib" / sdk_version / "um/x64"]
+    return includes, libraries
+
+
+def compile_command(compiler, sdk_root, sdk_version, product, scratch):
+    compiler, product, scratch = Path(compiler), Path(product), Path(scratch)
+    includes, libraries = recipe_paths(compiler, sdk_root, sdk_version)
+    command = [str(compiler), "/nologo", "/TC", "/std:c11", "/LD", "/MT", "/O2", "/W4", "/WX",
+               "/Brepro", "/showIncludes", "/sourceDependencies", str(scratch / "source-dependencies.json")]
+    command += ["/I" + str(p) for p in includes]
+    command += ["/Fo" + str(scratch / "scan.obj"), "/Fe" + str(scratch / "generation-native/census.dll"),
+                str(product / "environments/method-extension-scientific/native_metadata/scan.c"),
+                "/link", "/INCREMENTAL:NO", "/MACHINE:X64", "/DYNAMICBASE", "/NXCOMPAT", "/VERBOSE:LIB",
+                "/IMPLIB:" + str(scratch / "census.lib")]
+    command += ["/LIBPATH:" + str(p) for p in libraries]
+    command += [str(libraries[-1] / "kernel32.lib")]
+    return command
+
+
 def validate_receipt(receipt, record):
     exact_fields(receipt, {"schema", "source_head", "inputs", "toolchain", "command", "dependencies", "output", "abi"},
                  "native build receipt fields differ")
@@ -301,7 +344,7 @@ def validate_receipt(receipt, record):
             and source[prefix + "loader.py"]["sha256"] == digest(_MODULE_BYTES),
             "native loaded recipe/consumer source differs")
     toolchain = receipt["toolchain"]
-    exact_fields(toolchain, {"architecture", "compiler", "linker", "components", "preheld_inputs_sha256"},
+    exact_fields(toolchain, {"architecture", "compiler", "linker", "components", "preheld_inputs_sha256", "sdk", "source_root"},
                  "native toolchain fields differ")
     require(toolchain["architecture"] == "x64" and hex_value(toolchain["preheld_inputs_sha256"], 64),
             "native toolchain architecture or inventory digest differs")
@@ -312,8 +355,18 @@ def validate_receipt(receipt, record):
                 and type(row["version"]) is str and row["version"], "native tool path/version differs")
         microsoft_signature(row["signature"])
         require(row["version"] == row["signature"]["version"], "native tool version receipt differs")
-    compiler = Path(toolchain["compiler"]["path"])
+    compiler = lexical_absolute(toolchain["compiler"]["path"])
+    source_root = lexical_absolute(toolchain["source_root"])
+    exact_fields(toolchain["sdk"], {"root", "version"}, "native SDK configuration fields differ")
+    sdk_root = lexical_absolute(toolchain["sdk"]["root"])
+    include_roots, library_roots = recipe_paths(compiler, sdk_root, toolchain["sdk"]["version"])
     require(Path(toolchain["linker"]["path"]).parent == compiler.parent, "native linker/compiler roots differ")
+    for row in inputs:
+        if "kind" in row:
+            path = lexical_absolute(row["path"])
+            roots = library_roots if row["kind"] == "static-library" else include_roots
+            require(any(path.is_relative_to(root) and path != root for root in roots),
+                    "native SDK/static input lies outside declared recipe roots")
     components = toolchain["components"]
     require(type(components) is list and 2 <= len(components) <= 30000, "native tool components malformed")
     component_names = []
@@ -333,6 +386,9 @@ def validate_receipt(receipt, record):
     require(type(command["argv"]) is list and 1 <= len(command["argv"]) <= 128
             and all(type(a) is str and 0 < len(a) <= 32768 for a in command["argv"])
             and command["argv"][0] == str(compiler), "native literal command invalid")
+    work = lexical_absolute(command["working_directory"])
+    require(command["argv"] == compile_command(compiler, sdk_root, toolchain["sdk"]["version"], source_root, work),
+            "native ordered recipe command differs")
     env = command["environment"]
     exact_fields(env, {"SystemRoot", "WINDIR", "PATH", "TEMP", "TMP", "VSLANG"}, "native environment fields differ")
     require(all(type(v) is str and v for v in env.values()) and env["SystemRoot"] == env["WINDIR"]

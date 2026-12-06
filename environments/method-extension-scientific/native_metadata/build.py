@@ -131,32 +131,57 @@ def used_libraries(text, *, import_library, held_paths):
     return inputs
 
 
+
+def admit_exact_path(value, *, fresh=False, directory=False):
+    path = L.lexical_absolute(str(value))
+    L.require(path.resolve(strict=not fresh).parts == path.parts, "native path resolution differs")
+    for node in (path, *path.parents):
+        if os.path.lexists(node):
+            L.require(not getattr(node.lstat(), "st_file_attributes", 0) & 0x400
+                      and not node.is_symlink(), "native path ancestor reparse or alias")
+            if node != path:
+                L.require(node.is_dir(), "native path ancestor is not a directory")
+    if fresh:
+        L.require(not os.path.lexists(path), "native path must be fresh")
+    elif directory:
+        L.require(path.is_dir(), "native required directory unavailable")
+    else:
+        L.require(path.is_file(), "native required file unavailable")
+    return path
+
+
+def admitted_paths(product, output, scratch, compiler, sdk_root):
+    product = admit_exact_path(product, directory=True)
+    compiler = admit_exact_path(compiler)
+    sdk_root = admit_exact_path(sdk_root, directory=True)
+    output = admit_exact_path(output, fresh=True)
+    scratch = admit_exact_path(scratch, fresh=True)
+    L.require(output.name == "generation-native", "native output subtree name differs")
+    protected = (product, ROOT.parents[2], sdk_root, compiler.parent.parents[2])
+    L.require(not any(a.is_relative_to(b) or b.is_relative_to(a)
+                      for a in (output, scratch) for b in protected)
+              and not output.is_relative_to(scratch) and not scratch.is_relative_to(output),
+              "native output/scratch overlap protected roots")
+    return product, output, scratch, compiler, sdk_root
+
+
 def build(product, output, scratch, *, compiler, sdk_root, sdk_version):
     """Build from literal committed source; never modify an existing artifact/profile."""
     L.abi_record()
-    product, output, scratch = Path(product), Path(output), Path(scratch)
-    compiler, sdk_root = Path(compiler), Path(sdk_root)
-    L.require(os.name == "nt" and output.is_absolute() and scratch.is_absolute()
-              and output.name == "generation-native" and not output.exists() and not scratch.exists(), "native output/scratch must be fresh external paths")
-    product = product.resolve(strict=True)
-    L.require(not output.is_relative_to(product) and not scratch.is_relative_to(product)
-              and not output.is_relative_to(scratch) and not scratch.is_relative_to(output),
-              "native output/scratch overlap protected paths")
-    L.require(compiler.name.casefold() == "cl.exe" and compiler.parent.name.casefold() == "x64"
-              and compiler.parent.parent.name.casefold() == "hostx64", "explicit x64 MSVC compiler required")
+    L.require(os.name == "nt", "native build requires Windows")
+    product, output, scratch, compiler, sdk_root = admitted_paths(product, output, scratch, compiler, sdk_root)
     toolbin = compiler.parent
-    msvc = toolbin.parents[2]
-    linker = toolbin / "link.exe"
-    includes = [msvc / "include", sdk_root / "Include" / sdk_version / "ucrt",
-                sdk_root / "Include" / sdk_version / "shared", sdk_root / "Include" / sdk_version / "um"]
-    libraries = [msvc / "lib/x64", sdk_root / "Lib" / sdk_version / "ucrt/x64",
-                 sdk_root / "Lib" / sdk_version / "um/x64"]
-    scratch.mkdir(parents=True)
-    stage = scratch / "generation-native"
-    stage.mkdir()
+    linker = admit_exact_path(toolbin / "link.exe")
+    includes, libraries = L.recipe_paths(compiler, sdk_root, sdk_version)
+    for path in (*includes, *libraries):
+        admit_exact_path(path, directory=True)
     started = time.monotonic()
     with ExitStack() as stack:
+        # No output creation precedes exact path AND literal source admission.
         head, sources, held = source_inputs(product, stack)
+        scratch.mkdir(parents=True)
+        stage = scratch / "generation-native"
+        stage.mkdir()
         tool_files = all_files(toolbin)
         header_files = [p for root in includes for p in all_files(root)]
         library_files = [p for root in libraries for p in all_files(root) if p.suffix.casefold() == ".lib"]
@@ -171,14 +196,7 @@ def build(product, output, scratch, *, compiler, sdk_root, sdk_version):
                        "PATH": os.pathsep.join(map(str, (toolbin, system / "System32"))),
                        "TEMP": str(scratch), "TMP": str(scratch), "VSLANG": "1033"}
         # No ambient CL/_CL_/LINK/INCLUDE/LIB/PATH additions or user flags survive.
-        command = [str(compiler), "/nologo", "/TC", "/std:c11", "/LD", "/MT", "/O2", "/W4", "/WX",
-                   "/Brepro", "/showIncludes", "/sourceDependencies", str(scratch / "source-dependencies.json")]
-        command += ["/I" + str(p) for p in includes]
-        command += ["/Fo" + str(scratch / "scan.obj"), "/Fe" + str(stage / "census.dll"),
-                    str(product / (RELATIVE + "scan.c")), "/link", "/INCREMENTAL:NO", "/MACHINE:X64",
-                    "/DYNAMICBASE", "/NXCOMPAT", "/VERBOSE:LIB", "/IMPLIB:" + str(scratch / "census.lib")]
-        command += ["/LIBPATH:" + str(p) for p in libraries]
-        command += [str(libraries[-1] / "kernel32.lib")]
+        command = L.compile_command(compiler, sdk_root, sdk_version, product, scratch)
         preheld_rows = sorted((dict(path=str(h.path), **h.record) for h in held.values()),
                               key=lambda r: r["path"].casefold())
         (scratch / "preheld-inputs.json").write_bytes(L.canonical(preheld_rows))
@@ -215,7 +233,8 @@ def build(product, output, scratch, *, compiler, sdk_root, sdk_version):
         recipe = next(row for row in sources if row["path"].endswith("/build.py"))
         receipt = {"schema": "softqp.generation-native-build/1", "source_head": head,
                    "inputs": sorted(sources + used, key=lambda r: r["path"].casefold()),
-                   "toolchain": {"architecture": "x64", "compiler": dict(path=str(compiler),
+                   "toolchain": {"architecture": "x64", "source_root": str(product),
+                       "sdk": {"root": str(sdk_root), "version": sdk_version}, "compiler": dict(path=str(compiler),
                        **held[str(compiler).casefold()].record, version=compiler_signature["version"],
                        signature=compiler_signature), "linker": dict(path=str(linker),
                        **held[str(linker).casefold()].record, version=linker_signature["version"],

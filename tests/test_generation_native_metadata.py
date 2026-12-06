@@ -10,9 +10,12 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 
 import pytest
+
+pytestmark = pytest.mark.skipif(os.name != "nt", reason="local-only: actual Win32 metadata and source-bound MSVC artifact")
 
 ROOT = Path(__file__).resolve().parents[1]
 LEAF = ROOT / "environments/method-extension-scientific/native_metadata"
@@ -269,3 +272,187 @@ def test_adversarial_leaf_delay_imports_are_not_silently_treated_as_system_metad
     path.write_bytes(raw)
     with pytest.raises(ValueError, match="delay imports"):
         loader.pe_imports(path)
+
+
+def restore_file_basic(native, path, basic):
+    from pipeline.learned_comparison.generation_storage_windows import Basic
+    handle = native.k.CreateFileW(str(path), 0x100, 3, None, 3, 0x00200000, None)
+    assert handle != C.c_void_p(-1).value
+    try:
+        value = Basic(basic[0], 0, basic[1], basic[2], basic[3])
+        assert native.k.SetFileInformationByHandle(handle, 0, C.byref(value), C.sizeof(value))
+    finally:
+        assert native.k.CloseHandle(handle)
+
+
+def test_adversarial_file_ads_refuses_even_with_restored_basic_and_same_identity(census, actual_tree):
+    native, _, rows, namespaces, handles = actual_tree
+    row = rows[1]
+    native.close(row.handle)
+    handles.remove(row.handle)
+    with open(str(row.path) + ":foreign", "wb") as output:
+        output.write(b"hidden")
+    restore_file_basic(native, row.path, row.basic)
+    row.handle = native.opened(row.path, False)
+    handles.append(row.handle)
+    assert native.ident(row.handle) == row.identity and native.basics(row.handle) == row.basic
+    with pytest.raises(Exception, match="named stream"):
+        native.inspect(row.path, row.handle, False)
+    with pytest.raises(ValueError, match="status=7"):
+        census.query(rows, namespaces)
+
+
+def test_adversarial_same_bytes_new_physical_file_is_not_the_admitted_object(census, actual_tree):
+    native, root, rows, namespaces, handles = actual_tree
+    row = rows[1]
+    raw = row.path.read_bytes()
+    native.close(row.handle)
+    handles.remove(row.handle)
+    replacement = root / "new-physical-object"
+    replacement.write_bytes(raw)
+    os.replace(replacement, row.path)
+    restore_file_basic(native, row.path, row.basic)
+    restore_directory_basic(native, rows[0])
+    row.handle = native.opened(row.path, False)
+    handles.append(row.handle)
+    assert row.path.read_bytes() == raw and native.ident(row.handle) != row.identity
+    with pytest.raises(ValueError, match="status=4"):
+        census.query(rows, namespaces)
+
+
+def copied_artifact(result, tmp_path):
+    root = tmp_path / "copied profile" / "generation-native"
+    root.mkdir(parents=True)
+    for name in ("census.dll", "build-receipt.json"):
+        (root / name).write_bytes((Path(result["output"]) / name).read_bytes())
+    return root
+
+
+def test_adversarial_unknown_artifact_member_is_not_a_loader_exemption(loader, result, tmp_path):
+    root = copied_artifact(result, tmp_path)
+    (root / "foreign.bin").write_bytes(b"not admitted")
+    with pytest.raises(ValueError, match="inventory differs"):
+        loader.Binding(root.parent, result["record"], expected_record_sha256=result["record_sha256"])
+
+
+def test_adversarial_same_bytes_artifact_replacement_is_denied_during_custody(loader, result, tmp_path):
+    root = copied_artifact(result, tmp_path)
+    replacement = tmp_path / "replacement.dll"
+    replacement.write_bytes((root / "census.dll").read_bytes())
+    with loader.Binding(root.parent, result["record"], expected_record_sha256=result["record_sha256"]) as binding:
+        with pytest.raises(PermissionError):
+            os.replace(replacement, root / "census.dll")
+        binding.recheck()
+
+
+@pytest.mark.parametrize("field", [0, 1, 2, 3])
+def test_adversarial_every_basic_comparison_is_observed(census, actual_tree, field):
+    _, _, rows, namespaces, _ = actual_tree
+    row = copy.copy(rows[1])
+    values = list(row.basic)
+    values[field] ^= 1
+    row.basic = tuple(values)
+    with pytest.raises(ValueError, match="status=6"):
+        census.query([rows[0], row, *rows[2:]], namespaces)
+
+
+def test_adversarial_default_stream_eof_mismatch_is_observed(census, actual_tree):
+    _, _, rows, namespaces, _ = actual_tree
+    row = copy.copy(rows[1])
+    row.size += 1
+    with pytest.raises(ValueError, match="status=5"):
+        census.query([rows[0], row, *rows[2:]], namespaces)
+
+
+def producer_module():
+    spec = importlib.util.spec_from_file_location("native_producer_admission_test", LEAF / "build.py")
+    producer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(producer)
+    return producer
+
+
+def compiler_arguments():
+    names = ("SOFTQP_NATIVE_COMPILER", "SOFTQP_NATIVE_SDK_ROOT", "SOFTQP_NATIVE_SDK_VERSION")
+    configured = [os.environ.get(name) for name in names]
+    if any(configured):
+        assert all(configured), "Configure all three actual native compiler/SDK environment values"
+        compiler, sdk_root, version = configured
+    else:
+        name = os.environ.get("SOFTQP_NATIVE_BUILD_RESULT")
+        assert name, "Configure an actual native toolchain or provide its source-bound build result"
+        result = json.loads(Path(name).read_text(encoding="utf-8"))
+        receipt = json.loads((Path(result["output"]) / "build-receipt.json").read_text(encoding="utf-8"))
+        toolchain = receipt["toolchain"]
+        assert "sdk" in toolchain, "The build result must declare the actual SDK configuration"
+        compiler, sdk_root, version = toolchain["compiler"]["path"], toolchain["sdk"]["root"], toolchain["sdk"]["version"]
+    return {"compiler": Path(compiler), "sdk_root": Path(sdk_root), "sdk_version": version}
+
+
+@pytest.mark.parametrize("which", ["output", "scratch"])
+def test_adversarial_producer_dotdot_cannot_create_inside_protected_source(tmp_path, which):
+    producer = producer_module()
+    product = tmp_path / "product"
+    product.mkdir()
+    (product / "sentinel").write_bytes(b"unchanged")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    output, scratch = tmp_path / "safe/generation-native", tmp_path / "safe-build"
+    if which == "output":
+        output = outside / ".." / "product" / "generation-native"
+    else:
+        scratch = outside / ".." / "product" / "forbidden-build-scratch"
+    before = {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")}
+    with pytest.raises(ValueError, match="exact"):
+        producer.build(product, output, scratch, **compiler_arguments())
+    assert {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")} == before
+    assert (product / "sentinel").read_bytes() == b"unchanged"
+
+
+def test_adversarial_producer_ancestor_junction_refuses_before_any_creation(tmp_path):
+    producer = producer_module()
+    product, alias = tmp_path / "product", tmp_path / "ancestor-alias"
+    product.mkdir()
+    (product / "sentinel").write_bytes(b"unchanged")
+    command = [str(Path(os.environ["SystemRoot"]) / "System32/cmd.exe"), "/d", "/c", "mklink", "/J", str(alias), str(product)]
+    completed = subprocess.run(command, capture_output=True, timeout=20)
+    assert completed.returncode == 0, completed.stderr
+    try:
+        before = sorted(p.name for p in product.iterdir())
+        with pytest.raises(ValueError, match="resolution|reparse|alias"):
+            producer.build(product, tmp_path / "safe/generation-native", alias / "forbidden", **compiler_arguments())
+        assert sorted(p.name for p in product.iterdir()) == before
+        assert not (product / "forbidden").exists()
+    finally:
+        os.rmdir(alias)
+    assert (product / "sentinel").read_bytes() == b"unchanged"
+
+
+def test_adversarial_native_api_wrapper_is_shared_without_duplicate_file_wrappers(loader, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.write_bytes(b"a")
+    b.write_bytes(b"b")
+    with loader.HeldFile(a) as first, loader.HeldFile(b) as second:
+        assert first.api is second.api is loader.windows()
+        assert first.handle != second.handle
+        first.recheck()
+        second.recheck()
+
+
+@pytest.mark.parametrize("mutation", ["flag", "foreign-lib", "include", "derived-output"])
+def test_adversarial_consumer_reconstructs_exact_ordered_recipe(loader, result, mutation):
+    receipt = json.loads((Path(result["output"]) / "build-receipt.json").read_text(encoding="utf-8"))
+    loader.validate_receipt(receipt, result["record"])
+    changed = copy.deepcopy(receipt)
+    argv = changed["command"]["argv"]
+    if mutation == "flag":
+        argv.append("/DUNREVIEWED_FLAG=1")
+    elif mutation == "foreign-lib":
+        argv.append("C:/foreign/unheld.lib")
+    elif mutation == "include":
+        slot = next(i for i, value in enumerate(argv) if value.startswith("/I") and value != "/INCREMENTAL:NO")
+        argv[slot] = "/IC:/foreign/include"
+    else:
+        slot = next(i for i, value in enumerate(argv) if value.startswith("/IMPLIB:"))
+        argv[slot] = "/IMPLIB:C:/foreign/output.lib"
+    with pytest.raises(ValueError, match="ordered recipe"):
+        loader.validate_receipt(changed, result["record"])
