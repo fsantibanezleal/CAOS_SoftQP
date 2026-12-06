@@ -22,7 +22,7 @@
     "softqp.solvers.solve",
     "softqp.peak.solve_peak",
     "softqp.comparators.vertical.ComparatorSession",
-    "pipeline.notebook_initializer_lessons.run_initializer_lesson",
+    "pipeline.notebook_method_examples.run_initializer_lesson",
     "softqp.flex.solve_flex",
     "softqp.elasti.solve_elastiqp",
     "softqp.sessions.PreparedSolver",
@@ -36,7 +36,7 @@
     {
       "kind": "technical-report",
       "concept_doi": "10.5281/zenodo.23851659",
-      "title": "Seven Methods for Soft-Constraint Quadratic Programming: Contracts and Two Negative Timing Studies",
+      "title": "Soft-Constraint Quadratic Programming: Twelve Implementations and Two Negative Timing Studies",
       "version": "0.01.003",
       "covers": [
         "BS-1",
@@ -56,6 +56,11 @@
   ],
   "method_packages": [
     "softqp"
+  ],
+  "method_factories": [
+    "softqp.comparators.vertical.ComparatorSession",
+    "softqp.sessions.PreparedSolver",
+    "softqp.sessions.DaqpWorkspace"
   ],
   "pipeline_stage_sources": {
     "validate": "data-pipeline/pipeline/io/contract.py",

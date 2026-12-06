@@ -14,6 +14,8 @@
     "M-7": "sec:method-clarabel",
     "M-8": "sec:method-proxqp",
     "M-9": "sec:method-piqp",
+    "L-1": "sec:method-learned-osqp",
+    "L-2": "sec:method-learned-daqp",
     "BS-1": "sec:asymmetric",
     "BS-2": "sec:directional"
   },

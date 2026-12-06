@@ -1,6 +1,5 @@
 \subsection{Learned primal-dual initialization for OSQP}\label{sec:method-learned-osqp}
-The fixed-point warm-start approach of Sambharya et al.
-(\href{https://www.jmlr.org/papers/volume25/23-1174/23-1174.pdf}{primary source})
+The fixed-point warm-start approach of Sambharya et al.~\cite{sambharya2024warm}
 learns an initial iterate for an optimization algorithm. In SoftQP the
 initial iterate is for stock OSQP \cite{osqp} on the admitted convex lift.
 The learned map leaves the objective, constraints and stopping tests
@@ -17,6 +16,24 @@ two rectified 128-wide hidden layers and \(n+m\) output coordinates,
 interpreted as a primal and a signed interval-dual initialization.
 Each head uses its own train-only coordinate normalizer and ordered
 input dimensions.
+
+For feature coordinate \(j\) let \(f_{st,j}\) denote frame \(t\)
+from training source \(s\). If \(a_s\) is its normalized
+source weight and \(T_s\) its frame count, the coordinate moments
+are computed as
+\begin{align}
+ \bar f_j&=\sum_s \frac{a_s}{T_s}\sum_t f_{st,j},\label{eq:l2ws-mean}\\
+ d_j^2&=\sum_s \frac{a_s}{T_s}\sum_t(f_{st,j}-\bar f_j)^2 .
+ \label{eq:l2ws-dispersion}
+\end{align}
+Exact constant columns use their constant value for \(\bar f_j\)
+and unit scale. An admitted feature is passed to the network as
+\((f_j-\bar f_j)/d_j\), using \(d_j=1\) in a constant column.
+The implementation scales deviations before squaring to avoid
+unnecessary overflow. A mean, scale or transformed vector that
+cannot be represented in binary64 is refused. The mask entries
+are coordinates of the same transform and preserve the distinction
+between a real zero bound and an unbounded side before normalization.
 
 For the differentiated training iterate, let \(w\) be the interval
 splitting state and \(S=P+\sigma I+\rho A^\top A\).
@@ -76,3 +93,22 @@ includes setup, sparse solve, and recovery and checks. Missing or
 nonfinite predictions, unsupported dimensions, or an unaccepted
 native result leave that attempt unavailable or failed. Calibration
 does not apply to this method.
+
+At a fixed point the last transition gives \(Ax=w\), and the first
+gives \(Px+q+A^\top y=0\) after substituting that identity. The
+projection relation is equivalent to \(y\) in the interval normal
+cone at \(w\). These are the KKT relations for the dimensionless
+lift. A small finite-step loss need not ensure a small discrepancy
+in the original objective, particularly when conditioning is poor.
+The guarantees in the source concern specified fixed-point
+operator and sampling assumptions. They do not establish
+generalization, objective parity or lower full cost for these
+finite trained heads. The dense training setup forms a Gram
+matrix and Cholesky factor, with worst-case arithmetic
+\(O(mn^2+n^3)\) and quadratic storage in \(n\), in addition
+to the dense input and differentiation of the unrolled transitions.
+The inference path builds the ordered feature vector without
+factoring the training matrix. It still pays the separate sparse
+native setup and solve. Per-head input storage can grow
+quadratically even for sparse original coefficients, which motivates
+isolating loads by head and measuring memory and end-to-end cost.

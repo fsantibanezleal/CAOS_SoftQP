@@ -1,7 +1,6 @@
 \subsection{Graph-predicted working sets for DAQP}\label{sec:method-learned-daqp}
 Schmidtobreick, Arnstr\"om, H\"ausner and Sj\"olund use a graph model
-to initialize a dual active-set solver
-(\href{https://arxiv.org/abs/2511.13174v2}{primary source}).
+to initialize a dual active-set solver \cite{schmidtobreick2026graph}.
 The SoftQP adapter uses this approach with DAQP \cite{daqp} on a
 supported positive-definite convex lift. A backend curvature or
 numerical refusal is retained. The graph does not change the quadratic
@@ -25,7 +24,20 @@ interactions among variables.
 
 Three weighted local extrema convolution layers have widths
 \(4\to128\to128\to1\). The first two are followed by layer normalization
-and leaky rectification with slope \(0.1\). There are
+and leaky rectification with slope \(0.1\). For one layer let \(h_i\)
+be the feature vector of target node \(i\), \(e_{ji}\) the signed
+weight of edge \(j\to i\), and \(\mathcal N_i\) the list of incoming
+neighbors. In the library's source-to-target convention the layer
+preactivation before any normalization is
+\begin{equation}\label{eq:learn-daqp-message}
+ a_i=W_3h_i+b_3+
+ \sum_{j\in\mathcal N_i}e_{ji}(W_1h_j+b_1-W_2h_i).
+\end{equation}
+Here \(W_1,W_2,W_3\) are the learned linear maps and \(b_1,b_3\)
+their two learned biases. Summation couples the sign of an edge
+to the direction of each message. The graph mapping and the two
+hidden normalizations retain node order for decoding probabilities
+against the exact one-sided row map. There are
 \begin{equation}\label{eq:learn-daqp-parameters}
  \sum_{(a,b)\in\{(4,128),(128,128),(128,1)\}}(3ab+2b)+4(128)
  =52\,098
@@ -94,3 +106,24 @@ working-set linear algebra and the number of retries. Status 1 or 2
 is required but still subject to independent acceptance. Signed
 one-sided multipliers accumulate with their side signs to recover
 the interval dual before original-space evaluation.
+
+At calibration the source-level F1 is the ratio
+\(2t_s/(2t_s+f_s+n_s)\), where \(t_s,f_s,n_s\) are that
+source's frame-averaged counts of true positives, false positives
+and false negatives. A zero denominator contributes zero. The
+weighted average of these ratios selects the threshold. Counting
+all classified rows without this source grouping could cause the
+largest graphs or longest trajectories to determine the threshold.
+At prediction a high score can indicate a redundant or mutually
+inconsistent inequality. The repair sequence therefore consumes
+time even when the resulting vector satisfies the original
+checks. With \(k\) initially predicted inequalities the solve
+attempts are bounded by \(k+1\), including the final empty
+prediction if native status \(-6\) persists. Equalities cannot
+be removed. They express physical constraints and are never
+learned labels. Dense construction and scans of the lifted
+arrays precede sparse edge messages, so a small number of graph
+edges alone does not bound end-to-end memory or runtime. Fixture
+completion demonstrates serialization and execution of these
+steps. Their behavior on separately drawn held-out sources
+requires trained weights and the full comparison.

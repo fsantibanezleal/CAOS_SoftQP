@@ -1,8 +1,8 @@
 \documentclass[11pt]{article}
 \newcommand{\doctype}{Technical report}
-\newcommand{\docversion}{v0.01.003}
-\newcommand{\docdate}{10 November 2026}
-\newcommand{\versiondoi}{10.5281/zenodo.24122924}
+\newcommand{\docversion}{Working draft}
+\newcommand{\docdate}{5 December 2026}
+\newcommand{\versiondoi}{}
 \newcommand{\conceptdoi}{10.5281/zenodo.23851659}
 \newcommand{\docrepo}{github.com/fsantibanezleal/CAOS\_SoftQP}
 \newcommand{\docscope}{soft-constraint quadratic programming}
@@ -10,11 +10,11 @@
 \input{base.tex}
 \input{results.tex}
 \input{original-results.tex}
-\title{Seven Methods for Soft-Constraint Quadratic Programming: Contracts and Two Negative Timing Studies}
+\title{Soft-Constraint Quadratic Programming: Twelve Implementations and Two Negative Timing Studies}
 \author{Felipe Santib\'a\~nez-Leal\,\orcidlink{0000-0002-0150-3246}\\
 \small CAOS Research program, \texttt{github.com/fsantibanezleal/CAOS\_SoftQP}}
 \date{\docdate}
-\hypersetup{pdftitle={Seven Methods for Soft-Constraint Quadratic Programming: Contracts and Two Negative Timing Studies},pdfauthor={Felipe Santibáñez-Leal}}
+\hypersetup{pdftitle={Soft-Constraint Quadratic Programming: Twelve Implementations and Two Negative Timing Studies},pdfauthor={Felipe Santibáñez-Leal}}
 \begin{document}
 \maketitle
 \thispagestyle{plain}
@@ -23,13 +23,14 @@
 Soft constraints price departures from selected operating preferences while
 preserving immutable physical limits. We describe a reproducible convex quadratic
 optimization system that makes the original objective, physical units, method
-compatibility and numerical evidence inspectable. Seven implemented paths cover
+compatibility and numerical evidence inspectable. Seven paths for the completed studies cover
 explicit slack lifting, published generalized projection, side-specific DAQP
 weights, a fixed FlexQP reconstruction, ElastiQP, a side-specific interval
-proximal update and a directional disjoint group-peak update. Eighteen versioned
-contracts connect synthetic input generation, native execution, independent
-original-space evaluation, local request/result exchange and verified static
-presentation. Fifteen authored or source-faithful model cases exercise scalar
+proximal update and a directional disjoint group-peak update. Five further
+implementations use Clarabel, ProxQP, PIQP, learned initial primal and dual
+vectors for OSQP, and graph-predicted working sets for DAQP. Their software
+checks do not establish performance or learned generalization. Fifteen authored
+or source-faithful model cases exercise scalar
 semantics, mixed hard/soft policy, sparse structure, predictive control and
 building energy. A separate registered computation contains 456 seeded instances,
 retaining 11592 accepted and 7560 incompatible measured observations across
@@ -40,11 +41,12 @@ to \OriginalUpper\%. A second computation retains all 210 grouped
 repeated-forecast inputs and 7770 raw observations. Its complete 144-member held-out
 primary score is \PrimaryEstimate\%, with interval limits \PrimaryLower\%
 and \PrimaryUpper\%, including \PrimaryFailed{} failed pairs. Neither
-registered ten-percent improvement criterion is established. Equivalent
-formulations, physical covariance, objective/dual checks and retained failure
-states distinguish mathematical agreement from elapsed-time advantage. The
-system supports transparent research and development; the synthetic evidence
-does not establish operational safety, measured field benefit or algorithmic priority.
+registered ten-percent improvement criterion is established. The contracts
+connect synthetic input generation, native execution, independent original-space
+checks, model custody and verified static replay. The held-out comparison of
+the additional routes remains unmeasured. The completed synthetic studies
+support numerical investigation within their respective domains and cannot
+establish operational safety, field benefit or algorithmic priority.
 \end{abstract}
 \input{01-introduction.tex}
 \input{02-formulation.tex}
