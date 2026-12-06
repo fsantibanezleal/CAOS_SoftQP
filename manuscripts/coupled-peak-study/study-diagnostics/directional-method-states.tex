@@ -1,0 +1,16 @@
+\begin{table}[htbp]\centering\small
+\caption{Measured held-out grouped observations by policy and recorded state, including all incompatible, unavailable, rejected and timed-out observations.}\label{tab:directional-method-states}
+\begin{tabularx}{\textwidth}{@{}Xrrrrr@{}}\toprule
+Policy & Accepted & Rejected & Incompatible & Oracle failed & Timeout\\\midrule
+Native & 416 & 0 & 0 & 15 & 1\\
+Epigraph & 417 & 0 & 0 & 15 & 0\\
+Epigraph fixed & 417 & 0 & 0 & 15 & 0\\
+Row split & 195 & 6 & 216 & 15 & 0\\
+Row split fixed & 201 & 0 & 216 & 15 & 0\\
+DAQP direct & 108 & 0 & 324 & 0 & 0\\
+DAQP linear & 0 & 0 & 432 & 0 & 0\\
+DAQP auto & 417 & 0 & 0 & 15 & 0\\
+DAQP forced & 416 & 0 & 0 & 15 & 1\\
+\bottomrule
+\end{tabularx}
+\end{table}

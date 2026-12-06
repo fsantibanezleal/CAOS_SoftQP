@@ -1,0 +1,27 @@
+{
+  "sources": {
+    "original-trials": "67c3d72a7b62d414d0a0f1b61fc18b5450b6a43c191ab6b7f78ac2c96fe39e39",
+    "original-summary": "3a79bc8abf63f70cac054c26bb5ec19bff0321e0047673d7bc3b239d380f00b5",
+    "grouped-archive": "45b4eceda69f80a30a4ce349d0e9baefacace0de394fe315f3c392260ea8d418",
+    "grouped-summary": "c82bf30bb53c7c10d464fc446bd2b99ee774b581dbe3f4dced86194e1fe54c6d"
+  },
+  "outputs": {
+    "descriptive-values.tex": "59cea4ffb0f73c0bbdbb83820a6ffb5b0469e5c217d27d6d3d6cfb855fcc7b00",
+    "directional-baselines.tex": "93621376a487e05897463619a6881767c3e698797155c4b01e098f4c99f1e890",
+    "directional-family-effects.pdf": "517d49ddf7bdee2ea76b8a129d8cf35632c5c5a5154de60b08841292217068f7",
+    "directional-family-effects.tex": "f20d9507a2ef37d733cbdac0e3454873056ec6f2439c4713c9405595c6cb0650",
+    "directional-family.tex": "8a388b432f4a00d69a9c3a3d9d9c4dc4892ff08aa778b344bd03aecafc95663a",
+    "directional-method-states.tex": "622247b8d95676af1d53015722d706a24d9d110cdb8b7caf414341577839d3dc",
+    "directional-policies.tex": "db82b8a6b6700528d5e8f1064532000e8f72aee904c26df1ac841fa694915967",
+    "directional-reference-choice.pdf": "da2e0c1947fee3cfb39f9dfe7a325205d25ef3e9e164dce94c869af7c6366283",
+    "directional-reference-choice.tex": "53923516482fa45dd9b13efe39686c0a822a136de2507eabab62830f8e0a767c",
+    "separable-clocks.tex": "17deb77ae35d8620899dac4765dd8caf06482145298bf46e064ef8e4269996e5",
+    "separable-cost-parts.pdf": "e82baa7c7c74219c77469e0f50697c845dbe660e8ed9b7616b1f06004c2816de",
+    "separable-cost-parts.tex": "c6c132e3746430525308a0c48a5d8e489d60682fafc5f22e4160a8ec429b9ece",
+    "separable-dimensions.tex": "059c4de11ec2edd3d570cb6e51b1362c4435501987a68c6626f8762e5d104eca",
+    "separable-dispositions.tex": "1d929a026303fbcff42e71c45035f26492b955f8b5cc01d791490198f2009912",
+    "separable-seed-effects.pdf": "0abb0fb36b82ad54f2d947eab6528e504a623c972897637da6d5c3e6935b57bb",
+    "separable-seed-effects.tex": "2b33bc3d2249cbb364be87759dd3b3c86704301ceebd15d9c29ab6b563c1a352",
+    "separable-seeds.tex": "09c67fd10b1a140d76c41bb74a70db6f15f9ff7a4b536eea0ba88fda1172ae3b"
+  }
+}

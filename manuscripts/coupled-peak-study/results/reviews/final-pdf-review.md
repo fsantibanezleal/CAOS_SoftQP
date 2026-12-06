@@ -1,5 +1,7 @@
 # Independent final PDF and manuscript metadata review
 
+> **Historical review; superseded for the current paper.** This dated record applies only to the exact version and bytes named below. The current native-LaTeX preprint is [v0.03.000](https://doi.org/10.5281/zenodo.24889634), identified by the [publication mirror receipt](../../publication-v0.03.000.json). No historical approval is reissued or extended.
+
 Portable publication copy: the machine-specific PDF location is replaced with its public DOI. The original narrative is preserved in the management evidence. The adjacent approval JSON is unchanged.
 
 Decision: **ACCEPT_FINAL_PDF_AND_MANUSCRIPT_METADATA**, 2 November 2026. This authorizes the exact reviewed PDF for the external frozen-PDF publication workflow. It does not attest a public record or qualified application release.

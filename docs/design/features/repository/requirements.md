@@ -36,3 +36,9 @@ reason) and says what the area holds. The check is `scripts/check_readme_areas.p
 Windows and POSIX cleanup address the recorded process group after leader exit; RP-022 exercises the existing
 venv and an independent HTTP control process. External venv directory aliases remain allowed
 for initialization and generation under RP-023. Actual generation and app launch remain owner integration gates.
+
+## Tracked text controls
+
+| ID | Requirement | Gate |
+|---|---|---|
+| RP-035 | WHEN a tracked file that decodes as UTF-8 and has no binary suffix holds a control character (U+0000 to U+001F except the line feed and the carriage return, U+007F, U+0080 to U+009F), or a horizontal tab after the first non-blank character of a line in a file whose syntax does not use tabs (Makefile, `*.mk`, `*.tsv`, `*.tab`, `*.diff`, `*.patch` do), THE content-standards guard SHALL fail printing every hit as file, line, column and code point; a CRLF file, a byte order mark, a leading tab, a binary file and an allow-listed file whose digest matches SHALL NOT fail it. | `tests/adversarial/test_content_control_characters.py` |

@@ -4,6 +4,8 @@ External runtime admission and source identity precede generation; complete stag
 
 ## Dependency sequence
 
+The tracked-text control adoption also binds RP-035 to the real binary/text adversaries in `tests/adversarial/test_content_control_characters.py`. It preserves binary buffers while refusing corrupted prose and equations. Its regression runs before consumer release acceptance.
+
 | Unit | Requires | Requirements | Implementation responsibility | Production and test files |
 |---|---|---|---|---|
 | R1 | None | [RP-011](requirements.md), [RP-012](requirements.md), [RP-017](requirements.md), [RP-021](requirements.md), [RP-025](requirements.md), [RP-029](requirements.md) | Check prerequisites and admit exact external runtime namespaces | `scripts/local/workflow.py`; `scripts/local/workflow.json`; `tests/test_local_bootstrap.py`; `tests/test_bootstrap_admission.py` |

@@ -5,7 +5,6 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
-import subprocess
 
 import matplotlib
 matplotlib.use('Agg')
@@ -16,22 +15,18 @@ ROOT = Path(__file__).resolve().parents[2]
 SLUGS = ['soft-constraint-study', 'coupled-peak-study']
 SOURCE = '2d3f299d80edad49c2599e61bb6e3c875c119043'
 INPUTS = {}
+FROZEN_INPUTS = None
+
 def read_blob(name):
-    path = ROOT / name
-    raw = path.read_bytes()
-    canonical = subprocess.check_output(['git', 'show', SOURCE + ':' + name], cwd=ROOT)
-    # Reuse the source-admission boundary without importing the generator's writing
-    # top level from the compiler or duplicating its exact catalog repair allowlist.
-    spec = importlib.util.spec_from_file_location('asset_input_admission', ROOT / 'scripts/build_manuscript.py')
-    admission = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(admission)
-    declared = admission.frozen_asset_inputs()
-    if (SOURCE != admission.FROZEN_SOURCE
-            or hashlib.sha256(canonical).hexdigest() != declared['inputs'].get(name)
-            or not admission.matches_frozen_input(name, canonical, raw)):
-        raise ValueError('Frozen evidence differs: ' + name)
-    # Git text normalization is not a scientific data change. Read the immutable
-    # Git blob and record its digest rather than silently hashing checkout CRLF.
+    global FROZEN_INPUTS
+    if FROZEN_INPUTS is None:
+        spec = importlib.util.spec_from_file_location('asset_input_admission', ROOT / 'scripts/build_manuscript.py')
+        admission = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(admission)
+        if SOURCE != admission.FROZEN_SOURCE:
+            raise ValueError('Frozen evidence uses different source identities.')
+        FROZEN_INPUTS = admission.admit_frozen_inputs()
+    canonical = FROZEN_INPUTS[name]
     INPUTS[name] = hashlib.sha256(canonical).hexdigest()
     return canonical
 
@@ -60,9 +55,6 @@ def number(value):
 plt.rcParams.update({'font.family':'DejaVu Sans','font.size':9,'axes.spines.top':False,
                      'axes.spines.right':False,'pdf.fonttype':42,'savefig.bbox':'tight'})
 COLORS=['#182c45','#507998','#9b6232','#5a7260','#795e80','#6a6a6a']
-for slug in SLUGS:
-    for folder in ['figures', 'generated']:
-        (ROOT/'manuscripts'/slug/folder).mkdir(parents=True,exist_ok=True)
 
 cases=[read(f'data/derived/softqp/C{i:02d}.json') for i in range(1,16)]
 campaign=read('data/derived/experiments/campaign.json')
@@ -81,6 +73,9 @@ primary=summary['primary']
 assert primary['established'] is False and primary['denominator']==144 and primary['failed_pairs']==9
 assert campaign['primary_endpoint']['state']=='not-established' and campaign['completed_instances']==456
 assert campaign['primary_endpoint']['paired_samples']==168
+for slug in SLUGS:
+    for folder in ['figures', 'generated']:
+        (ROOT/'manuscripts'/slug/folder).mkdir(parents=True,exist_ok=True)
 
 FIGURES=[]
 def save(fig, name, caption, sources, label=None):
