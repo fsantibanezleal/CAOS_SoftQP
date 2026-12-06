@@ -15,6 +15,22 @@
     "M-6": [
       "01-soft-constraint-decisions/03-matching-published-methods.ipynb"
     ],
+    "M-7": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "M-8": [
+      "02-matching-solver-initialization/02-proximal-dispatch-prices.ipynb",
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "M-9": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "L-1": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "L-2": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
     "BS-1": [
       "01-soft-constraint-decisions/04-testing-the-computational-claim.ipynb"
     ],
@@ -110,7 +126,12 @@
       "01-soft-constraint-decisions/02-preserving-control-integrity.ipynb",
       "01-soft-constraint-decisions/03-matching-published-methods.ipynb",
       "01-soft-constraint-decisions/04-testing-the-computational-claim.ipynb",
-      "01-soft-constraint-decisions/05-directional-group-peaks.ipynb"
+      "01-soft-constraint-decisions/05-directional-group-peaks.ipynb",
+      "02-matching-solver-initialization/01-signed-conic-multipliers.ipynb",
+      "02-matching-solver-initialization/02-proximal-dispatch-prices.ipynb",
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb",
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb",
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
     ]
   }
 }
