@@ -1,0 +1,28 @@
+{
+  "kind": "published-artifact-mirror/v1",
+  "record_id": 24889634,
+  "version": "0.03.000",
+  "version_doi": "10.5281/zenodo.24889634",
+  "concept_doi": "10.5281/zenodo.23875071",
+  "native_source_commit": "892a469bfefa33ad3f1cbed57a98a13adffa6965",
+  "pdf": {
+    "path": "main.pdf",
+    "file": "softqp-studio-coupled-peak-study-v0.03.000.pdf",
+    "pages": 51,
+    "bytes": 861394,
+    "sha256": "5a4e433199f70b86ae2b01d7c9fa398b60395372a4f53af8106ae2699fa70f8d",
+    "md5": "dcf1a55ce9d04229d26895a83dd5d817"
+  },
+  "native_build": {
+    "path": "main.build.json",
+    "sha256": "ba2336fd679f0aea7c643a4f6f5c29fb2769b429c11aa31f7a98ca5680d72838"
+  },
+  "source_sha256": "e27cab3c59a826bd55db1f269fa2805b490863562ef9bb02ebaa34083542049b",
+  "metadata_sha256": "fb52e81edbff8bcea02c8a13065d0574a878b3412878c6a5bdc970ef5432b921",
+  "verified_date": "2026-12-06",
+  "public_inventory": [
+    "softqp-studio-coupled-peak-study-v0.03.000.pdf"
+  ],
+  "authoritative_for_new_publication": false,
+  "scope": "Mirror of the independently reviewed and publicly verified research preprint. No new trials, scientific qualification, report publication, or product deployment is established. This display receipt cannot authorize publication of changed bytes."
+}
