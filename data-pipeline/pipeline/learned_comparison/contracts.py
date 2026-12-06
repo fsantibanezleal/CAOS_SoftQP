@@ -20,6 +20,7 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import struct
+import sys
 import tempfile
 from types import MappingProxyType
 from typing import Any, Literal, Mapping, TypedDict
@@ -47,6 +48,7 @@ KINDS = tuple(
 )
 LEARNED = {"learned_osqp", "learned_daqp"}
 SEEDS = (41001, 41002, 41003)
+_GENERATOR_FIXTURE_ENTROPY_PREFIX = (20261122, 800003)
 Q = Fraction
 
 
@@ -313,12 +315,16 @@ class ReadRequest:
 MAX_BATCH_REQUESTS = 256
 _CACHE_ENTRIES = 2048
 _CACHE_BYTES = 64 * 1024 * 1024
+_NORMALIZER_CACHE_ENTRIES = 32
+_NORMALIZER_CACHE_BYTES = 32 * 1024 * 1024
 
 
 class _BoundedCache:
-    def __init__(self):
+    def __init__(self, *, max_entries=None, max_bytes=None):
         self.entries = OrderedDict()
         self.byte_count = 0
+        self.max_entries = _CACHE_ENTRIES if max_entries is None else max_entries
+        self.max_bytes = _CACHE_BYTES if max_bytes is None else max_bytes
 
     def get(self, key):
         entry = self.entries.get(key)
@@ -331,10 +337,10 @@ class _BoundedCache:
         previous = self.entries.pop(key, None)
         if previous is not None:
             self.byte_count -= previous[1]
-        if byte_count > _CACHE_BYTES:
+        if byte_count > self.max_bytes:
             return
         while self.entries and (
-            len(self.entries) >= _CACHE_ENTRIES or self.byte_count + byte_count > _CACHE_BYTES
+            len(self.entries) >= self.max_entries or self.byte_count + byte_count > self.max_bytes
         ):
             _, (_, removed_bytes) = self.entries.popitem(last=False)
             self.byte_count -= removed_bytes
@@ -349,6 +355,9 @@ class _AdmissionSession:
         self.context = context
         self.raw = _BoundedCache()
         self.validated = _BoundedCache()
+        self.normalizers = _BoundedCache(
+            max_entries=_NORMALIZER_CACHE_ENTRIES, max_bytes=_NORMALIZER_CACHE_BYTES
+        )
         self.schemas = {}
         self.root_identities = {}
         self.frames = []
@@ -708,9 +717,54 @@ class AdmissionContext:
     expected_diagnostic_keys: tuple[tuple[Any, ...], ...] = ()
     diagnostic_evidence: Mapping[tuple[Any, ...], str] = field(default_factory=dict)
     forbidden_roots: tuple[Path, ...] = (ROOT,)
+    native_run: object | None = field(default=None, compare=False, repr=False)
+    expected_native_manifest_sha256: str | None = None
+    native_input_preflight: object | None = field(default=None, compare=False, repr=False)
     _input_aliases: frozenset[str] = field(default_factory=frozenset, init=False, compare=False, repr=False)
 
     def __post_init__(self):
+        if any(value is not None for value in (
+            self.native_run, self.expected_native_manifest_sha256, self.native_input_preflight
+        )):
+            from .native_labels import NativeRun
+            from .phase_inputs import PhasePreflight
+
+            ensure(
+                type(self.native_run) is NativeRun
+                and self.expected_native_manifest_sha256 == self.native_run.sha256
+                and digest(self.native_run.raw) == self.expected_native_manifest_sha256,
+                "native run requires independently expected manifest identity",
+            )
+            ensure(
+                type(self.native_input_preflight) is PhasePreflight,
+                "native run requires its input preflight",
+            )
+            manifest = self.native_run.document
+            preflight = strict_loads(self.native_input_preflight.receipt_bytes)
+            ensure(
+                manifest["fixture_only"] == preflight["fixture_only"] == self.allow_fixture
+                and manifest["preflight_sha256"] == self.native_input_preflight.sha256
+                and manifest["population_sha256"] == preflight["population_sha256"]
+                and preflight["source_root"] == str(self.root.resolve())
+                and preflight["forbidden_roots"] == [str(path.resolve()) for path in self.forbidden_roots]
+                and all(row["ref"] is None and row["state"] == "missing" for row in preflight["labels"])
+                and set(preflight["identities"]) == {
+                    "protocol_id", "protocol_sha256", "source_lock_sha256",
+                    "registration_sha256", "producer_source_sha256", "generator_sha256",
+                    "dependency_lock_sha256", "learning_policy_sha256", "design_manifest_sha256",
+                }
+                and preflight["identities"]["learning_policy_sha256"]
+                == self.authority.manifest["normative_sha256"]["learning-spec.md"]
+                and preflight["identities"]["design_manifest_sha256"] == DESIGN_MANIFEST_SHA256
+                and preflight["protocol_ref"]
+                == self.catalog.get(preflight["protocol_ref"]["artifact_id"])
+                and all(preflight["identities"][key] == getattr(self, key) for key in (
+                    "protocol_id", "protocol_sha256", "source_lock_sha256",
+                    "registration_sha256", "producer_source_sha256", "generator_sha256",
+                    "dependency_lock_sha256",
+                )),
+                "native run input preflight, source or fixture ancestry differs",
+            )
         ensure(self.root.is_absolute() and self.root.exists(), "external context root missing")
         resolved_root = self.root.resolve()
         ensure(
@@ -843,26 +897,46 @@ def rational(value: int | float) -> Q:
     return Q(value)
 
 
+def _exact_decimal(number):
+    """Format a nonnegative integer without altering the interpreter digit limit."""
+    if number.bit_length() <= 2000:
+        return str(number)
+    digits = 128
+    base = 10**digits
+    chunks = []
+    while number >= base:
+        number, remainder = divmod(number, base)
+        chunks.append(f"{remainder:0{digits}d}")
+    return str(number) + "".join(reversed(chunks))
+
+
+def _exact_pivot_text(pivot):
+    numerator = _exact_decimal(pivot.numerator)
+    return numerator if pivot.denominator == 1 else numerator + "/" + _exact_decimal(pivot.denominator)
+
+
 def exact_curvature(P: list[list[float]]) -> tuple[int, list[str]]:
     n = len(P)
     ensure(all(len(r) == n for r in P), "Hessian shape")
     ensure(all(P[i][j] == P[j][i] for i in range(n) for j in range(n)), "exact Hessian symmetry")
     a = [[rational(v) for v in row] for row in P]
     pivots = []
+    rank = 0
     for k in range(n):
         pivot = a[k][k]
         ensure(
             pivot >= 0 and (pivot != 0 or all(a[j][k] == 0 for j in range(k + 1, n))),
             "exact nonconvex Hessian",
         )
-        pivots.append(str(pivot))
+        pivots.append(_exact_pivot_text(pivot))
         if pivot:
+            rank += 1
             for i in range(k + 1, n):
                 if a[i][k]:
                     for j in range(i, n):
                         value = a[j][i] - a[i][k] * a[j][k] / pivot
                         a[j][i] = a[i][j] = value
-    return sum(Q(x) > 0 for x in pivots), pivots
+    return rank, pivots
 
 
 def canonical_transform(original: dict[str, Any]) -> dict[str, Any]:
@@ -957,7 +1031,10 @@ def canonical_transform(original: dict[str, Any]) -> dict[str, Any]:
                     scale = g[side + "_scale"][pos]
                     row = {j: sign * scale * v for j, v in coeff(i).items()}
                     row[live[g["group_id"]]] = -1
-                    emit(row, None, sign * scale * bounds[i], f"{side}:{i}", i, sign * scale)
+                    bound = sign * scale * bounds[i]
+                    # A valid positive-zero physical lower bound is negated
+                    # here. Keep the canonical artifact free of signed zero.
+                    emit(row, None, abs(bound) if bound == 0 else bound, f"{side}:{i}", i, sign * scale)
         for group_id, index in live.items():
             emit({index: 1}, 0, None, f"nonnegative-t:{group_id}")
     nl = len(variables)
@@ -983,7 +1060,7 @@ def canonical_transform(original: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _problem(payload, context, document):
+def _problem(payload, context, document, *, v2_fixture=False):
     o, source = payload["original"], payload["source"]
     n, m = o["n"], o["m"]
     ensure(n > 0 and n <= 66 and m <= 98, "original dimensions outside reviewed bound")
@@ -1151,11 +1228,20 @@ def _problem(payload, context, document):
     )
     split_code = ["train", "validation", "calibration", "test"].index(source["split"])
     ensure(source["unit_index"] < (32 if split_code == 0 else 8), "source split count")
-    ensure(
-        source["entropy"]
-        == [20261105, 903, int(source["family"][1:]), source["regime"], split_code, source["unit_index"], 0],
-        "source seed entropy",
-    )
+    suffix = [int(source["family"][1:]), source["regime"], split_code, source["unit_index"], 0]
+    if source["entropy"] == [*_GENERATOR_FIXTURE_ENTROPY_PREFIX, *suffix]:
+        ensure(
+            v2_fixture and context.allow_fixture and source["state_origin"] == "contract-fixture",
+            "excluded generator fixture entropy outside v2 fixture lane",
+        )
+        from numpy.random import PCG64, SeedSequence
+
+        ensure(
+            source["rng_state"] == PCG64(SeedSequence(source["entropy"])).state,
+            "excluded generator fixture initial RNG state differs from its entropy",
+        )
+    else:
+        ensure(source["entropy"] == [20261105, 903, *suffix], "source seed entropy")
     ensure(
         source["rng_state_sha256"] == digest(canonical_bytes(source["rng_state"]))
         and source["rng_state"]["state"]["inc"] % 2 == 1,
@@ -1213,6 +1299,10 @@ def _protocol(payload, context, document):
 
 
 def _dataset(payload, context, document, stack):
+    _dataset_sources(payload, context, lambda ref: dependency(ref, context, stack)["source"])
+
+
+def _dataset_sources(payload, context, read_source):
     ensure(
         payload["parent_manifest_sha256"] is None,
         "unread parent manifest cannot authorize this first-generation dataset",
@@ -1224,8 +1314,7 @@ def _dataset(payload, context, document, stack):
     sources, parents, hashes = {}, {}, {}
     by_source = {}
     for entry in entries:
-        problem = dependency(entry["problem"], context, stack)
-        source = problem["source"]
+        source = read_source(entry["problem"])
         ensure(entry["source"] == source, "dataset relabeled original source")
         for field_name, seen in [("source_id", sources), ("parent_id", parents), ("input_sha256", hashes)]:
             value = source[field_name]
@@ -1389,8 +1478,61 @@ def graph_coordinates(transform):
     )
 
 
-def fitted_normalizer(head_id, split, context, stack):
-    dataset = dependency(split["dataset"], context, stack)
+def fitted_normalizer(head_id, split, context, stack, *, split_ref=None):
+    if split_ref is None:
+        return _compute_fitted_normalizer(
+            head_id, dependency(split["dataset"], context, stack), context, stack
+        )
+
+    with _admission(context) as session:
+        identities = set()
+        session.frames.append(identities)
+        try:
+            verified_split = _read_reference(split_ref, context, stack)
+            ensure(verified_split.kind == "learning-split", "normalizer split identity")
+            split_snapshot = verified_split.payload
+            ensure(split_snapshot is not None and split == split_snapshot, "normalizer split identity")
+            dataset_ref = split_snapshot["dataset"]
+            verified_dataset = _read_reference(dataset_ref, context, stack)
+            ensure(verified_dataset.kind == "learning-dataset", "normalizer dataset identity")
+            key = (verified_split.raw_sha256, verified_dataset.raw_sha256, head_id)
+            cached = session.normalizers.get(key)
+            if cached is None:
+                statistics = tuple(
+                    tuple(values)
+                    for values in _compute_fitted_normalizer(
+                        head_id, verified_dataset.payload, context, stack
+                    )
+                )
+                ancestry = frozenset(identities)
+                cached = (statistics, ancestry)
+                session.normalizers.put(key, cached, _normalizer_cache_size(key, cached))
+            statistics, ancestry = cached
+            ensure(not ancestry.intersection(stack), "artifact dependency cycle through cached normalizer")
+            identities.update(ancestry)
+        finally:
+            session.frames.pop()
+        if session.frames:
+            session.frames[-1].update(identities)
+        return tuple(list(values) for values in statistics)
+
+
+def _normalizer_cache_size(key, cached):
+    statistics, ancestry = cached
+    return (
+        # Account for per-entry cache/index storage as well as retained values.
+        256
+        + sys.getsizeof(key)
+        + sum(map(sys.getsizeof, key))
+        + sys.getsizeof(cached)
+        + sys.getsizeof(statistics)
+        + sum(sys.getsizeof(values) + sum(map(sys.getsizeof, values)) for values in statistics)
+        + sys.getsizeof(ancestry)
+        + sum(map(sys.getsizeof, ancestry))
+    )
+
+
+def _compute_fitted_normalizer(head_id, dataset, context, stack):
     problems = []
     for entry in dataset["problems"]:
         if entry["source"]["split"] == "train":
@@ -1399,20 +1541,7 @@ def fitted_normalizer(head_id, split, context, stack):
             if f"H-{t['n']}-{t['m']}" == head_id:
                 problems.append(problem)
     ensure(bool(problems), "required head has no training source")
-    groups = {}
-    for problem in problems:
-        s = problem["source"]
-        groups.setdefault((s["family"], s["regime"]), set()).add(s["source_id"])
-    families = {f for f, _ in groups}
-    weights = []
-    for problem in problems:
-        s = problem["source"]
-        regimes = sum(f == s["family"] for f, _ in groups)
-        weights.append(
-            1 / (len(families) * regimes * len(groups[(s["family"], s["regime"])]) * s["frame_count"])
-        )
-    total = sum(weights)
-    weights = [w / total for w in weights]
+    weights = _normalizer_weights([problem["source"] for problem in problems])
     arrays = [mlp_coordinates(p["transform"])[1] for p in problems]
     names = mlp_coordinates(problems[0]["transform"])[0]
     means = [sum(w * row[j] for w, row in zip(weights, arrays)) for j in range(len(names))]
@@ -1421,6 +1550,23 @@ def fitted_normalizer(head_id, split, context, stack):
         variance = sum(w * (row[j] - mean) ** 2 for w, row in zip(weights, arrays))
         scales.append(math.sqrt(variance) if variance > 0 else 1)
     return names, means, scales, sorted({p["source"]["source_id"] for p in problems}), weights
+
+
+
+def _normalizer_weights(sources):
+    groups = {}
+    for s in sources:
+        groups.setdefault((s["family"], s["regime"]), set()).add(s["source_id"])
+    families = {f for f, _ in groups}
+    weights = []
+    for s in sources:
+        regimes = sum(f == s["family"] for f, _ in groups)
+        weights.append(
+            1 / (len(families) * regimes * len(groups[(s["family"], s["regime"])]) * s["frame_count"])
+        )
+    total = sum(weights)
+    weights = [w / total for w in weights]
+    return weights
 
 
 def _features(payload, context, document, stack):
@@ -1448,7 +1594,9 @@ def _features(payload, context, document, stack):
         )
         normalizer = payload["normalizer"]
         ensure(normalizer is not None, "missing train normalizer")
-        fitted_names, mean, scale, ids, weights = fitted_normalizer(head_id, split, context, stack)
+        fitted_names, mean, scale, ids, weights = fitted_normalizer(
+            head_id, split, context, stack, split_ref=payload["split"]
+        )
         ensure(
             normalizer["head_id"] == head_id and normalizer["coordinate_order"] == fitted_names,
             "normalizer coordinate identity",
@@ -1811,7 +1959,11 @@ def _failed_oracles(oracles, context):
 def _labels(payload, context, document, stack):
     problem = dependency(payload["problem"], context, stack)
     split = dependency(payload["split"], context, stack)
-    ensure(set(payload["fit_access"]) <= set(split["fit_source_ids"]), "held-out labels in fit path")
+    _label_values(payload, problem, split["fit_source_ids"], context)
+
+
+def _label_values(payload, problem, fit_source_ids, context, *, raw_side_duals=None):
+    ensure(set(payload["fit_access"]) <= set(fit_source_ids), "held-out labels in fit path")
     ensure(
         payload["oracle_source_sha256"] == context.producer_source_sha256
         and payload["settings_sha256"] == context.settings_hashes.get("label:cold_daqp"),
@@ -1836,6 +1988,7 @@ def _labels(payload, context, document, stack):
     )
     _recovery(problem, candidate, hard_limit=1e-8, limit=1e-8)
     metric = original_metrics(problem["original"], candidate, f_ref)
+    ensure(metric["G"] <= 1e-8, "cold label objective disagreement")
     ensure(
         all(
             metric[k] <= lim
@@ -1856,11 +2009,14 @@ def _labels(payload, context, document, stack):
         [False] * t["n"],
         [0] * t["n"],
     )
-    for row, mapping, features in zip(G, graph["row_map"], nodes[t["n"] :]):
+    for side_index, (row, mapping, features) in enumerate(zip(G, graph["row_map"], nodes[t["n"] :])):
         bound = features[1]
         d = bound - _dot(row, candidate["lifted_x"])
         value = candidate["lifted_y"][mapping["canonical_row"]]
-        multiplier = value if mapping["equality"] else max(mapping["sign"] * value, 0)
+        multiplier = (
+            raw_side_duals[side_index] if raw_side_duals is not None
+            else value if mapping["equality"] else max(mapping["sign"] * value, 0)
+        )
         tau = 1e-7 * max(1, abs(bound))
         label = (
             1 if abs(d) <= tau and multiplier > 1e-7 else (0 if d > tau and abs(multiplier) <= 1e-7 else None)
@@ -1940,6 +2096,88 @@ def _checkpoint(payload, context, document, stack):
     )
     features = [dependency(ref, context, stack) for ref in payload["features"]]
     ensure(all(f["split"] == payload["split"] for f in features), "checkpoint stale split")
+    _checkpoint_values(payload, context)
+    a, method = payload["architecture"], payload["method"]
+    norms = [f["normalizer"]["sha256"] for f in features if f["normalizer"] is not None]
+    ensure(
+        payload["normalizer_sha256"] == norms and len(set(norms)) == len(norms), "stale checkpoint normalizer"
+    )
+    ensure(
+        {f["head_id"] for f in features}
+        == (set(a["head_ids"]) if method == "learned_osqp" else {f["head_id"] for f in features})
+        and bool(features),
+        "missing head feature contract",
+    )
+    ensure(
+        all((f["representation"] == "mlp-v1") == (method == "learned_osqp") for f in features),
+        "checkpoint feature architecture mismatch",
+    )
+    if method == "learned_osqp":
+        ensure(payload["class_statistics"] is None, "invented classifier statistics for L2WS")
+    else:
+        stats = payload["class_statistics"]
+        ensure(stats is not None and bool(stats["labels"]), "missing GNN train class statistics")
+        label_data = []
+        for ref in stats["labels"]:
+            label = dependency(ref, context, stack)
+            problem = dependency(label["problem"], context, stack)
+            ensure(
+                label["split"] == payload["split"]
+                and label["status"] == "accepted"
+                and problem["source"]["split"] == "train",
+                "test/failed labels in class fit",
+            )
+            label_data.append((label, problem["source"]))
+        ensure(
+            len({l["problem"]["artifact_id"] for l, s in label_data}) == len(label_data),
+            "duplicate class-fit label",
+        )
+        expected_labels = {
+            e["problem"]["artifact_id"]
+            for e in dataset["problems"]
+            if e["source"]["split"] == "train"
+            and context.authority.row(e["source"]["family"], e["source"]["regime"])["methods"][
+                "learned_daqp"
+            ]["eligible"]
+        }
+        ensure(
+            {l["problem"]["artifact_id"] for l, s in label_data} == expected_labels,
+            "missing training class-fit label population",
+        )
+        _checkpoint_class_values(stats, label_data)
+
+
+def _checkpoint_class_values(stats, label_data, *, sdk_order=False):
+    if sdk_order:
+        label_data = sorted(label_data, key=lambda row: (row[1]["source_id"], row[1]["frame"]))
+        sources = [source for _, source in label_data]
+        cells = {}
+        for source in sources:
+            cells.setdefault((source["family"], source["regime"]), set()).add(source["source_id"])
+        families = {family for family, _ in cells}
+        weighted = [
+            (1 / (len(families)
+                  * sum(family == source["family"] for family, _ in cells)
+                  * len(cells[(source["family"], source["regime"])]))) / source["frame_count"]
+            for source in sources
+        ]
+    else:
+        weighted = _source_frame_weights([s for l, s in label_data])
+    mass = [0.0, 0.0]
+    for (label, source), weight in zip(label_data, weighted):
+        active = [v for v, mask in zip(label["labels"], label["mask"]) if mask]
+        if active:
+            for cls in [0, 1]:
+                mass[cls] += weight * active.count(cls) / len(active)
+    ensure(all(v > 0 for v in mass), "zero training class cannot be qualified")
+    total = sum(mass)
+    ensure(
+        [stats["N0"], stats["N1"], stats["weight0"], stats["weight1"], stats["positive_prior"]]
+        == [mass[0], mass[1], total / (2 * mass[0]), total / (2 * mass[1]), mass[1] / total],
+        "wrong source-weighted class loss/prior",
+    )
+
+def _checkpoint_values(payload, context):
     a, method, seed = payload["architecture"], payload["method"], payload["seed"]
     ensure(
         payload["learning_policy_sha256"]
@@ -2056,20 +2294,6 @@ def _checkpoint(payload, context, document, stack):
         },
         "optimizer definition changed",
     )
-    norms = [f["normalizer"]["sha256"] for f in features if f["normalizer"] is not None]
-    ensure(
-        payload["normalizer_sha256"] == norms and len(set(norms)) == len(norms), "stale checkpoint normalizer"
-    )
-    ensure(
-        {f["head_id"] for f in features}
-        == (set(a["head_ids"]) if method == "learned_osqp" else {f["head_id"] for f in features})
-        and bool(features),
-        "missing head feature contract",
-    )
-    ensure(
-        all((f["representation"] == "mlp-v1") == (method == "learned_osqp") for f in features),
-        "checkpoint feature architecture mismatch",
-    )
     ensure(
         set(payload["epoch"]) == set(payload["best_epoch"]) == set(a["head_ids"]),
         "checkpoint head progress inventory",
@@ -2116,52 +2340,6 @@ def _checkpoint(payload, context, document, stack):
             payload["training_evidence"] in ["real-produced", "initialized"]
             and a["coverage"] == "complete-bundle",
             "fixture/partial model cannot be available",
-        )
-    if method == "learned_osqp":
-        ensure(payload["class_statistics"] is None, "invented classifier statistics for L2WS")
-    else:
-        stats = payload["class_statistics"]
-        ensure(stats is not None and bool(stats["labels"]), "missing GNN train class statistics")
-        label_data = []
-        for ref in stats["labels"]:
-            label = dependency(ref, context, stack)
-            problem = dependency(label["problem"], context, stack)
-            ensure(
-                label["split"] == payload["split"]
-                and label["status"] == "accepted"
-                and problem["source"]["split"] == "train",
-                "test/failed labels in class fit",
-            )
-            label_data.append((label, problem["source"]))
-        ensure(
-            len({l["problem"]["artifact_id"] for l, s in label_data}) == len(label_data),
-            "duplicate class-fit label",
-        )
-        expected_labels = {
-            e["problem"]["artifact_id"]
-            for e in dataset["problems"]
-            if e["source"]["split"] == "train"
-            and context.authority.row(e["source"]["family"], e["source"]["regime"])["methods"][
-                "learned_daqp"
-            ]["eligible"]
-        }
-        ensure(
-            {l["problem"]["artifact_id"] for l, s in label_data} == expected_labels,
-            "missing training class-fit label population",
-        )
-        weighted = _source_frame_weights([s for l, s in label_data])
-        mass = [0.0, 0.0]
-        for (label, source), weight in zip(label_data, weighted):
-            active = [v for v, mask in zip(label["labels"], label["mask"]) if mask]
-            if active:
-                for cls in [0, 1]:
-                    mass[cls] += weight * active.count(cls) / len(active)
-        ensure(all(v > 0 for v in mass), "zero training class cannot be qualified")
-        total = sum(mass)
-        ensure(
-            [stats["N0"], stats["N1"], stats["weight0"], stats["weight1"], stats["positive_prior"]]
-            == [mass[0], mass[1], total / (2 * mass[0]), total / (2 * mass[1]), mass[1] / total],
-            "wrong source-weighted class loss/prior",
         )
 
 
