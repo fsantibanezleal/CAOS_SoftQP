@@ -1,6 +1,6 @@
 \subsection{Sparse ProxQP for lifted interval constraints}\label{sec:method-proxqp}
 ProxQP solves a convex quadratic program using a primal-dual proximal
-augmented Lagrangian (Bambade et al., \href{https://simple-robotics.github.io/publications/proxqp/}{primary source}).
+augmented Lagrangian \cite{proxqp}.
 The adapter forms the same separable slack or group-peak epigraph lift
 used for the other sparse comparators. It partitions a lifted row into
 an equality row only when its finite lower and upper bounds coincide.
@@ -35,6 +35,29 @@ convergence discussion depends on a primal-dual solution with zero
 duality gap and controlled inner errors. The adapter does not extend
 those conditions to indefinite or otherwise unsupported inputs.
 
+In a differentiable local region let \(J\) index coordinates where
+the argument \(Cz+\mu v_k\) lies strictly outside the interval.
+The derivative of the projection is zero in those coordinates and
+one for strict interior coordinates. With the centers and positive
+parameters fixed the reduced primal derivative in that region is
+\begin{equation}\label{eq:proxqp-local-block}
+ P_L+\rho I+\mu_e^{-1}E^\top E+\mu^{-1}C_J^\top C_J .
+\end{equation}
+Here \(C_J\) contains exactly the selected interval rows. The
+regularization makes this local matrix positive definite even
+when \(P_L\) alone is singular. This expression describes the
+curvature after eliminating multipliers. Explicit products of
+sparse constraint matrices can have more nonzeros than the
+constraints themselves. An equivalent active-region saddle
+system retains \(E\) and \(C_J\) as matrix blocks and places the
+negative proximal coefficients on the multiplier diagonal.
+Factorization can then exploit the sparsity of the original
+blocks. A change of the active region changes this linear
+system, and a kink requires a generalized derivative and
+globalization. The reduced expression therefore explains a
+Newton step within a region without prescribing the sparse
+backend's full update or convergence behavior at a boundary.
+
 \begin{algorithm}[ht]
 \caption{Sparse ProxQP and signed recovery}\label{alg:proxqp-route}
 \begin{algorithmic}[1]
@@ -59,3 +82,23 @@ linear in stored entries, while numerical cost is governed by the
 factorizations, their fill, and the inner and outer steps. Fresh
 instances avoid sharing an inferred active set or numerical
 factorization across samples.
+
+Every free row is omitted before partitioning. The adapter passes an
+absent equality or inequality block as an absent argument when its
+dimension is zero. A finite singleton interval contributes one free
+multiplier, whereas an active finite upper bound contributes a
+nonnegative interval multiplier under the reported sign convention.
+The signed multiplier on a lower bound contributes with the opposite
+sign because the gradient of the lower-side violation is the negative
+lifted row. This explains why absolute multiplier values cannot be
+substituted during recovery. A native infeasibility or iteration-limit
+status supplies no accepted candidate, including when a returned
+iterate appears numerically close to a bound. Method specific
+backend success is necessary for a candidate, and the physical
+evaluation still checks it independently. ProxQP is used here as a
+comparison route at the ordinary tolerance. It does not provide one
+of the tight independent reference solves.
+The fresh start also makes repeated trials comparable to a native
+route without previously accumulated setup state. A separate
+experiment would be needed to value incremental factorization or
+active-set reuse for a fixed-layout control series.

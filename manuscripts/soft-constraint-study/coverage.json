@@ -11,6 +11,9 @@
     "M-3": "sec:daqp",
     "M-4": "sec:flex",
     "M-6": "sec:elasti",
+    "M-7": "sec:method-clarabel",
+    "M-8": "sec:method-proxqp",
+    "M-9": "sec:method-piqp",
     "BS-1": "sec:asymmetric",
     "BS-2": "sec:directional"
   },
