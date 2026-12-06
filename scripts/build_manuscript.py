@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,9 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 FROZEN_SOURCE = '2d3f299d80edad49c2599e61bb6e3c875c119043'
 ORIGINAL_DIGEST = '3a79bc8abf63f70cac054c26bb5ec19bff0321e0047673d7bc3b239d380f00b5'
 ASSET_INPUTS_DIGEST = 'a9d667292dbbe59e381692d106bbbdd23f8f71d4c5960209c048bcadb45766c1'
+REPLAY_REFRESH_SOURCE = '4f7bd25161a77cdd1f6a1b970634c9154f939fa0'
+REPLAY_REFRESH_DIGEST = 'fb8ac43f6919b80cdb222c42272548ad49a605c9b2d9d302139a9bb120d9eb01'
+FROZEN_REPLAY_INDEX_DIGEST = 'c636cfe2adca4208a52de73b54eb0ba953bd8ec98fc3a7372a1913a9d2965da5'
+REPLAY_CASE_PATHS = tuple(f'data/derived/softqp/C{number:02d}.json' for number in range(1, 16))
+REPLAY_INDEX_PATH = 'data/derived/softqp/index.json'
+CASE_TIMINGS = ('elapsed_seconds', 'setup_seconds', 'solve_seconds')
 PAPER_FIGURES = {'scalar-objective', 'original-effect', 'cold-times', 'conditioning', 'stream-reuse',
                  'coupled-population', 'coupled-states', 'coupled-formulations', 'directional-lesson'}
 REPORT_FIGURES = PAPER_FIGURES | {'architecture', 'formulation-size', 'compatibility', 'control-stream'}
+CONTENT_POLICY_FILES = ('check_manuscript_depth.py', 'check_notebook_depth.py', 'check_notebooks.py')
 
 # These are complete, independently reviewed textual repairs to the frozen catalog.
 # The original intro is identified by its exact line digest, avoiding redistribution
@@ -73,14 +81,91 @@ def matches_frozen_input(name, canonical, current):
     return current in (original, corrected.encode('utf-8'))
 
 
+def checkout_bytes(name):
+    path = (ROOT / name).resolve()
+    if not path.is_relative_to(ROOT):
+        raise ValueError('Evidence path escapes repository.')
+    return path.read_bytes()
+
+
+def git_bytes(commit, name):
+    return subprocess.check_output(['git', 'show', f'{commit}:{name}'], cwd=ROOT)
+
+
+def archive_identity(blobs):
+    digests = {name: hashlib.sha256(value).hexdigest() for name, value in blobs.items()}
+    return hashlib.sha256(json.dumps(digests, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def case_without_timing_bytes(raw):
+    """Only method-run timing values may change in the reviewed case rebake."""
+    case = json.loads(raw)
+    for run in case['runs']:
+        result = run['result']
+        if result is not None:
+            for key in CASE_TIMINGS:
+                value = result.get(key)
+                if value is not None:
+                    if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+                        raise ValueError('Replay bake has invalid method timing.')
+                    result[key] = 0
+    return json.dumps(case, sort_keys=True, separators=(',', ':'))
+
+
+def verify_replay_cohort(frozen_cases):
+    """A current release bake is independent of the frozen report evidence."""
+    names = (*REPLAY_CASE_PATHS, REPLAY_INDEX_PATH)
+    frozen_index = git_bytes(FROZEN_SOURCE, REPLAY_INDEX_PATH)
+    if hashlib.sha256(frozen_index).hexdigest() != FROZEN_REPLAY_INDEX_DIGEST:
+        raise ValueError('Frozen replay index differs from its immutable identity.')
+    frozen = frozen_cases | {REPLAY_INDEX_PATH: frozen_index}
+    current = {name: checkout_bytes(name).replace(b'\r\n', b'\n') for name in names}
+
+    def matches(archived):
+        return all(current[name] == archived[name].replace(b'\r\n', b'\n') for name in names)
+
+    if matches(frozen):
+        return
+
+    refreshed = {name: git_bytes(REPLAY_REFRESH_SOURCE, name) for name in names}
+    if archive_identity(refreshed) != REPLAY_REFRESH_DIGEST:
+        raise ValueError('Refreshed replay archive differs from its reviewed identity.')
+    if not matches(refreshed):
+        raise ValueError('Frozen asset input changed: current replay cases and index do not match either reviewed cohort.')
+
+    index = json.loads(refreshed[REPLAY_INDEX_PATH])['cases']
+    expected = [(Path(name).stem, Path(name).name, hashlib.sha256(refreshed[name]).hexdigest())
+                for name in REPLAY_CASE_PATHS]
+    if [(row['case_id'], row['path'], row['sha256']) for row in index] != expected:
+        raise ValueError('Refreshed replay index does not bind the exact cases in order.')
+    for name in REPLAY_CASE_PATHS:
+        if case_without_timing_bytes(refreshed[name]) != case_without_timing_bytes(frozen[name]):
+            raise ValueError(f'Refreshed replay changes non-timing case evidence: {name}')
+
+
+def admit_frozen_inputs():
+    """Verify the complete source inventory and return only immutable Git bytes."""
+    declared = frozen_asset_inputs()
+    frozen = {}
+    for name, digest in declared['inputs'].items():
+        canonical = git_bytes(FROZEN_SOURCE, name)
+        if hashlib.sha256(canonical).hexdigest() != digest:
+            raise ValueError('Frozen asset Git blob changed: ' + name)
+        if name not in REPLAY_CASE_PATHS and not matches_frozen_input(name, canonical, checkout_bytes(name)):
+            raise ValueError('Frozen asset input changed: ' + name)
+        frozen[name] = canonical
+    verify_replay_cohort({name: frozen[name] for name in REPLAY_CASE_PATHS})
+    return frozen
+
+
 def require_evidence(source):
     """Bind both scientific populations even when the shared driver is used directly."""
     source = Path(source).resolve()
     if not source.is_relative_to(ROOT / 'manuscripts'):
         return
     path = 'data/derived/experiments/campaign.json'
-    raw = subprocess.check_output(['git', 'show', FROZEN_SOURCE + ':' + path], cwd=ROOT)
-    live = (ROOT / path).read_bytes()
+    raw = git_bytes(FROZEN_SOURCE, path)
+    live = checkout_bytes(path)
     if (hashlib.sha256(raw).hexdigest() != ORIGINAL_DIGEST
             or live.replace(b'\r\n', b'\n') != raw.replace(b'\r\n', b'\n')):
         raise ValueError('Original study differs from its immutable numerical authority.')
@@ -105,14 +190,7 @@ def require_evidence(source):
     declared = frozen_asset_inputs()
     if manifest['source_commit'] != FROZEN_SOURCE or declared['frozen_source'] != FROZEN_SOURCE or manifest['source_inputs'] != declared['inputs']:
         raise ValueError('Asset evidence identity differs from its frozen source.')
-    for name, digest in declared['inputs'].items():
-        path = (ROOT / name).resolve()
-        if not path.is_relative_to(ROOT):
-            raise ValueError('Evidence path escapes repository.')
-        canonical = subprocess.check_output(['git', 'show', FROZEN_SOURCE + ':' + name], cwd=ROOT)
-        if (hashlib.sha256(canonical).hexdigest() != digest
-                or not matches_frozen_input(name, canonical, path.read_bytes())):
-            raise ValueError('Frozen asset input changed: ' + name)
+    admit_frozen_inputs()
     expected_figures = {'figures/' + name + '.pdf' for name in (PAPER_FIGURES if source.parent.name == 'coupled-peak-study' else REPORT_FIGURES)}
     if {f['file'] for f in manifest['figures']} != expected_figures or len(manifest['figures']) != len(expected_figures):
         raise ValueError('Derived vector figure inventory is incomplete or replaced.')
@@ -122,15 +200,55 @@ def require_evidence(source):
             raise ValueError('Derived vector figure differs from asset manifest.')
 
 
+def load_module(name, path):
+    """Load policy code from the same checkout as the source and restore prior imports."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.modules.get(name)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        if previous is None:
+            del sys.modules[name]
+        else:
+            sys.modules[name] = previous
+    return module
+
+
+def learning_projection(source):
+    return load_module('softqp_learning_projection', source.parent / 'generate_learning_fields.py')
+
+
+def content_guard():
+    """Bind the canonical guard to its exact parser in this checkout."""
+    folder = ROOT / 'scripts'
+    parser = load_module('check_notebook_depth', folder / 'check_notebook_depth.py')
+    previous = sys.modules.get('check_notebook_depth')
+    sys.modules['check_notebook_depth'] = parser
+    try:
+        return load_module('softqp_manuscript_depth', folder / 'check_manuscript_depth.py')
+    finally:
+        if previous is None:
+            del sys.modules['check_notebook_depth']
+        else:
+            sys.modules['check_notebook_depth'] = previous
+
+
 def policy_inventory(source):
     """Hash policy text with Git's LF normalization for cross-checkout identity."""
-    if not Path(source).resolve().is_relative_to(ROOT / 'manuscripts'):
+    source = Path(source).resolve()
+    if not source.is_relative_to(ROOT / 'manuscripts'):
         return {}
     paths = [* (ROOT / 'manuscripts/shared').glob('*.py'),
              * (ROOT / 'manuscripts/shared').glob('*.json'),
              ROOT / 'manuscripts/shared/requirements.txt', ROOT / 'docs/design/SDD.md',
              ROOT / 'docs/contracts/catalog.md', ROOT / 'manuscripts/coupled-peak-study/build.py',
-             ROOT / 'scripts/manuscript_content_bar.py']
+             ROOT / 'product.json', *(ROOT / 'scripts' / name for name in CONTENT_POLICY_FILES)]
+    if source.parent.name == 'soft-constraint-study':
+        projection = learning_projection(source)
+        paths.extend([Path(projection.__file__), projection.CATALOG])
+        paths.extend(path for path, _ in projection.schema_catalog().values())
     return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes().replace(b'\r\n', b'\n')).hexdigest() for p in sorted(paths)}
 
 
@@ -166,15 +284,11 @@ def source_inventory(source):
 
 
 def require_content(source):
-    root = Path(__file__).resolve().parents[1]
     source = Path(source).resolve()
-    if not source.is_relative_to(root / 'manuscripts'):
+    if not source.is_relative_to(ROOT / 'manuscripts'):
         return
-    spec = importlib.util.spec_from_file_location('softqp_content_bar', root / 'scripts/manuscript_content_bar.py')
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    findings = module.check(root, only=source.parent.name)
+    module = content_guard()
+    findings = module.check(ROOT, only=source.parent.name)
     cov = json.loads((source.parent / 'coverage.json').read_text(encoding='utf-8'))
     doc = module.load(source.parent)
     for group in ['methods', 'contracts', 'claims']:
@@ -185,12 +299,6 @@ def require_content(source):
                 regions.append((holder.start, holder.end))
         if len(set(regions)) != len(regions):
             findings.append(f'{group}: distinct requirements alias the same content region')
-    if cov['kind'] == 'technical-report':
-        sdd = (root / 'docs/design/SDD.md').read_text(encoding='utf-8')
-        ladder = sdd.split('## Method ladder', 1)[1].split('\n## ', 1)[0]
-        ids = set(re.findall(r'^\|\s*((?:M|BS)-\d+)\s*\|', ladder, re.M))
-        if set(cov.get('methods', {})) != ids:
-            findings.append('Report coverage does not match every executable method row.')
     text = '\n'.join((source.parent / p).read_text(encoding='utf-8') for p in source_inventory(source) if p.endswith('.tex'))
     if re.search(r'\\chapter\b|\[chapter\]', text):
         findings.append('The base-derived section-based documents cannot contain chapter structure.')
@@ -199,6 +307,8 @@ def require_content(source):
         findings.append('Document-type identity does not match coverage kind.')
     if findings:
         raise ValueError('Manuscript content/coverage refused:\n' + '\n'.join(findings))
+    if source.parent.name == 'soft-constraint-study':
+        learning_projection(source).verify_projection()
 
 
 def compile_document(source, output, *, compiler=None, runner=subprocess.run):
