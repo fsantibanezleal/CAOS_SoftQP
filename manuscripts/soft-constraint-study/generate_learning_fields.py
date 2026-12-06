@@ -17,8 +17,10 @@ SCHEMA_LINK = re.compile(r"(?:docs/contracts/)?schemas/(softqp-[a-z0-9-]+\.schem
 
 def schema_catalog():
     """Use the catalog rows themselves to determine schema identity and wire version."""
+    catalog = CATALOG.read_text(encoding="utf-8")
+    descriptions, _, inventory = catalog.partition("\n## Contract inventory\n")
     schemas = {}
-    for line in CATALOG.read_text(encoding="utf-8").splitlines():
+    for line in descriptions.splitlines():
         if not line.startswith("|"):
             continue
         cells = [cell.replace(chr(96), "").strip() for cell in line.strip("|").split("|")]
@@ -35,7 +37,30 @@ def schema_catalog():
         schemas[slug] = CONTRACTS / "schemas" / filename, version
     if not schemas:
         raise ValueError("No learning schemas were found in the catalog.")
+    if inventory:
+        verify_inventory_index(inventory, schemas)
     return schemas
+
+
+def verify_inventory_index(inventory, schemas):
+    """Check the supplemental semver index without replacing exact wire discriminators."""
+    indexed = {}
+    for line in inventory.splitlines():
+        match = SCHEMA_LINK.search(line)
+        if not line.startswith("|") or match is None:
+            continue
+        slug, version, *_ = [cell.replace(chr(96), "").strip() for cell in line.strip("|").split("|")]
+        if slug in indexed:
+            raise ValueError(f"Duplicate supplemental contract inventory ID {slug}")
+        indexed[slug] = match[1], version
+    expected = {}
+    for slug, (path, version) in schemas.items():
+        if version.startswith("softqp."):
+            wire, _, explicit_version = version.partition(", schema ")
+            version = explicit_version or f"{wire.rsplit('/', 1)[1]}.0.0"
+        expected[slug] = path.name, version
+    if indexed != expected:
+        raise ValueError("The supplemental contract inventory differs from the authoritative schema rows.")
 
 
 def literal(value):

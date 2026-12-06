@@ -81,7 +81,13 @@ def test_adversarial_manuscript_refuses_raster_equations(manuscript):
         assert text.count(r"\begin{proof}") >= 2
     figures = re.findall(r"\\includegraphics(?:\[[^]]*\])?\{([^}]+)\}", text)
     manifest = json.loads((manuscript / "generated/asset-manifest.json").read_text())
-    assert set(figures) == {f["file"] for f in manifest["figures"]}
+    expected = {f["file"] for f in manifest["figures"]}
+    if manuscript.name == "coupled-peak-study":
+        diagnostics = compiler_module().paired_study_diagnostics(manuscript / "main.tex")
+        diagnostics.verify_rendered()
+        details = json.loads((diagnostics.TARGET / "manifest.json").read_bytes())
+        expected.update(f"study-diagnostics/{name}" for name in details["outputs"] if name.endswith(".pdf"))
+    assert set(figures) == expected
     assert len(figures) >= (6 if manuscript.name == "coupled-peak-study" else 10)
     from pypdf import PdfReader
 
@@ -298,6 +304,27 @@ def test_manuscript_receipt_binds_the_current_guard_and_learning_schemas():
     schemas = driver.learning_projection(source).schema_catalog()
     assert len(schemas) == 32
     assert all(path.relative_to(ROOT).as_posix() in policies for path, _ in schemas.values())
+
+
+def test_shared_paper_studies_independently_meet_attributed_depth():
+    driver = compiler_module()
+    source = HERE / "main.tex"
+    depth = driver.content_guard()
+    diagnostics = driver.paired_study_diagnostics(source)
+    document = depth.load(HERE)
+    coverage = json.loads((HERE / "coverage.json").read_bytes())
+    inventory = driver.source_inventory(source)
+    measures = diagnostics.verify_study_depth(depth, document, coverage, inventory)
+    assert set(measures) == {"BS-1", "BS-2"}
+    assert all(measure["figures"] >= 6 and measure["tables"] >= 4 for measure in measures.values())
+
+    rejected = coverage["study_support"]["BS-2"]
+    rejected["figures"].pop()
+    with pytest.raises(ValueError, match="Study BS-2 requires 6 figures"):
+        diagnostics.verify_study_depth(depth, document, coverage, inventory)
+    rejected["figures"].append(coverage["study_support"]["BS-1"]["figures"][0])
+    with pytest.raises(ValueError, match="Invalid or shared figures"):
+        diagnostics.verify_study_depth(depth, document, coverage, inventory)
 
 
 @pytest.mark.parametrize(

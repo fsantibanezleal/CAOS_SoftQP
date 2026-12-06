@@ -220,6 +220,10 @@ def learning_projection(source):
     return load_module('softqp_learning_projection', source.parent / 'generate_learning_fields.py')
 
 
+def paired_study_diagnostics(source):
+    return load_module('softqp_study_diagnostics', source.parent / 'generate_study_diagnostics.py')
+
+
 def content_guard():
     """Bind the canonical guard to its exact parser in this checkout."""
     folder = ROOT / 'scripts'
@@ -249,6 +253,10 @@ def policy_inventory(source):
         projection = learning_projection(source)
         paths.extend([Path(projection.__file__), projection.CATALOG])
         paths.extend(path for path, _ in projection.schema_catalog().values())
+    if source.parent.name == 'coupled-peak-study':
+        diagnostics = paired_study_diagnostics(source)
+        paths.extend([Path(diagnostics.__file__), diagnostics.TARGET / 'manifest.json',
+                      diagnostics.ORIGINAL / 'trials.jsonl'])
     return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes().replace(b'\r\n', b'\n')).hexdigest() for p in sorted(paths)}
 
 
@@ -309,6 +317,10 @@ def require_content(source):
         raise ValueError('Manuscript content/coverage refused:\n' + '\n'.join(findings))
     if source.parent.name == 'soft-constraint-study':
         learning_projection(source).verify_projection()
+    if source.parent.name == 'coupled-peak-study':
+        diagnostics = paired_study_diagnostics(source)
+        diagnostics.verify_rendered()
+        diagnostics.verify_study_depth(module, doc, cov, source_inventory(source))
 
 
 def compile_document(source, output, *, compiler=None, runner=subprocess.run):
