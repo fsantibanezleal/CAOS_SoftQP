@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import struct
+import sys
 import threading
 import weakref
 
@@ -545,6 +546,12 @@ class Census:
             require(result.visited_objects == len(rows) and result.visited_directories == len(directories)
                     and result.namespace_entries <= capacity and result.name_bytes <= names_size,
                     "native partial visit or output bound")
+            # Copy ONLY the complete actually returned blob, ONCE. Accessing
+            # names.raw inside the entry loop copies the entire capacity for
+            # every name, even when most of that capacity is unused.
+            name_blob = C.string_at(C.addressof(names), result.name_bytes)
+            slice_copies = slice_bytes = slice_object_bytes = decoded_bytes = 0
+            value_tuple_bytes = inner_dict_bytes = folded_peak_bytes = 0
             actual, consumed, byte_count = {}, 0, 0
             for d in directory_rows:
                 require(d.parent_index in directories and d.parent_index not in actual
@@ -555,19 +562,58 @@ class Census:
                     require(n.parent_index == d.parent_index and n.name_offset == byte_count
                             and n.name_bytes % 2 == 0 and n.name_bytes <= result.name_bytes - byte_count,
                             "native name output range differs")
-                    name = names.raw[byte_count:byte_count + n.name_bytes].decode("utf-16-le", "strict")
+                    raw_name = name_blob[byte_count:byte_count + n.name_bytes]
+                    if raw_name is not name_blob:
+                        slice_copies += 1
+                        slice_bytes += len(raw_name)
+                        slice_object_bytes += sys.getsizeof(raw_name)
+                    name = raw_name.decode("utf-16-le", "strict")
+                    decoded_bytes += sys.getsizeof(name)
                     require(name not in (".", "..") and name.casefold() not in folded and not n.attributes & 0x400,
                             "native namespace alias or reparse")
                     folded.add(name.casefold())
                     values[name] = (n.file_id, n.eof, n.attributes)
+                    value_tuple_bytes += sys.getsizeof(values[name])
                     consumed += 1
                     byte_count += n.name_bytes
                     local_bytes += n.name_bytes
                 require(local_bytes == d.name_bytes, "native directory name byte count differs")
+                inner_dict_bytes += sys.getsizeof(values)
+                folded_peak_bytes = max(folded_peak_bytes, sys.getsizeof(folded)
+                                        + sum(sys.getsizeof(name) for name in folded))
                 actual[d.parent_index] = values
             require(consumed == result.namespace_entries and byte_count == result.name_bytes
                     and actual == directories, "native complete namespace differs")
             binding.recheck()
+            marshal_bytes = C.sizeof(objects) + C.sizeof(directory_rows) + C.sizeof(entries) + names_size
+            # These are observed byte counts/shallow footprints and cumulative
+            # slice allocation volume, NOT process peak or a disjoint heap sum.
+            # Row/path/baseline values remain borrowed, never cloned custody.
+            marshalling = {
+                "ctypes_buffer_bytes": marshal_bytes,
+                "name_blob_copy_calls": 1,
+                "name_blob_copied_bytes": len(name_blob),
+                "name_blob_object_bytes": sys.getsizeof(name_blob),
+                "entry_slice_count": consumed,
+                "entry_slice_copy_calls": slice_copies,
+                "entry_slice_copied_bytes": slice_bytes,
+                "entry_slice_allocated_bytes_total": slice_object_bytes,
+                "rows_tuple_bytes": sys.getsizeof(rows),
+                "rows_tuple_reused": rows is held,
+                "row_references": len(rows),
+                "index_dict_bytes": sys.getsizeof(index),
+                "index_value_bytes_upper": sum(sys.getsizeof(value) for value in index.values()),
+                "index_path_references": len(index),
+                "directory_index_dict_bytes": sys.getsizeof(directories),
+                "directory_baseline_references": len(directories),
+                "expected_utf16_temporary_payload_bytes": expected_bytes,
+                "expected_utf16_temporary_objects": expected_count,
+                "namespace_outer_dict_bytes": sys.getsizeof(actual),
+                "namespace_inner_dict_bytes": inner_dict_bytes,
+                "namespace_value_tuple_bytes": value_tuple_bytes,
+                "decoded_name_object_bytes": decoded_bytes,
+                "folded_set_peak_shallow_bytes": folded_peak_bytes,
+            }
             return {"objects": result.visited_objects, "directories": result.visited_directories,
                     "entries": result.namespace_entries, "name_bytes": result.name_bytes, "queries": result.queries,
-                    "marshal_bytes": C.sizeof(objects) + C.sizeof(directory_rows) + C.sizeof(entries) + names_size}
+                    "marshal_bytes": marshal_bytes, "marshalling": marshalling}

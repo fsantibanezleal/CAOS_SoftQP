@@ -12,6 +12,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import tracemalloc
 
 import pytest
 
@@ -101,6 +102,89 @@ def test_adversarial_actual_native_matches_complete_python_observations(census, 
     assert measured["objects"] == 3 and measured["directories"] == 1
     assert measured["entries"] == 2 and measured["queries"] == 14
     assert measured["name_bytes"] == sum(len(n.encode("utf-16-le")) for n in next(iter(namespaces.values())))
+
+
+def test_actual_native_decoder_copies_only_used_blob_once(census, actual_tree, monkeypatch):
+    """Observe real C output/buffer access, not a source-text optimization check."""
+    _, _, rows, namespaces, _ = actual_tree
+    raw_reads, blob_reads, allocated = [], [], []
+    original_string_at = C.string_at
+
+    def tracked_buffer(size):
+        array_type = C.c_char * size
+
+        class ObservedBuffer(array_type):
+            def __getattribute__(self, name):
+                if name == "raw":
+                    raw_reads.append(size)
+                return super().__getattribute__(name)
+
+        value = ObservedBuffer()
+        allocated.append((C.addressof(value), size))
+        return value
+
+    def tracked_string_at(pointer, size=-1):
+        if any(pointer == address for address, _ in allocated):
+            blob_reads.append(size)
+        return original_string_at(pointer, size)
+
+    # Oversized capacity makes a whole-capacity copy observable without a
+    # large namespace, filesystem population or source-generation workload.
+    capacity = 4 * 2**20
+    with monkeypatch.context() as patch:
+        patch.setattr(C, "create_string_buffer", tracked_buffer)
+        patch.setattr(C, "string_at", tracked_string_at)
+        assert not tracemalloc.is_tracing()
+        tracemalloc.start()
+        try:
+            measured = census.query(rows, namespaces, name_capacity=capacity)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    expected_bytes = sum(len(name.encode("utf-16-le")) for names in namespaces.values() for name in names)
+    print(json.dumps({"raw_capacity_reads": raw_reads, "bounded_blob_reads": blob_reads,
+                      "allocated_capacities": allocated, "traced_peak_bytes": peak,
+                      "observations": measured}, sort_keys=True))
+    assert raw_reads == [], "per-entry whole-capacity materialization is forbidden"
+    assert blob_reads == [expected_bytes]
+    assert measured["objects"] == len(rows) and measured["entries"] == 2
+    assert measured["marshalling"]["name_blob_copy_calls"] == 1
+    assert measured["marshalling"]["name_blob_copied_bytes"] == expected_bytes
+    assert measured["marshalling"]["entry_slice_count"] == 2
+    assert measured["marshalling"]["entry_slice_copied_bytes"] == expected_bytes
+    assert measured["marshalling"]["rows_tuple_bytes"] == sys.getsizeof(tuple(rows))
+    assert measured["marshalling"]["index_dict_bytes"] > 0
+    assert measured["marshalling"]["namespace_value_tuple_bytes"] > 0
+    assert measured["marshalling"]["decoded_name_object_bytes"] > 0
+    assert peak < capacity + 2**20, "unused name capacity must not be copied into another full buffer"
+
+
+@pytest.mark.parametrize("fault", ["status", "returned-bound"])
+def test_actual_native_decoder_does_not_copy_before_result_admission(loader, census, actual_tree, monkeypatch, fault):
+    _, _, rows, namespaces, _ = actual_tree
+    native_function = census.function
+    copies = []
+    original_string_at = C.string_at
+
+    def observed_string_at(pointer, size=-1):
+        copies.append(size)
+        return original_string_at(pointer, size)
+
+    def actual_then_invalid(request, result):
+        status = native_function(request, result)
+        assert status == 0  # Actual complete C observation occurred.
+        output = C.cast(result, C.POINTER(loader.Result)).contents
+        if fault == "status":
+            output.status = 9
+        else:
+            output.name_bytes = 2**63
+        return status
+
+    monkeypatch.setattr(census, "function", actual_then_invalid)
+    monkeypatch.setattr(C, "string_at", observed_string_at)
+    with pytest.raises(ValueError, match="native observation refused|native partial visit or output bound"):
+        census.query(rows, namespaces)
+    assert copies == []
 
 
 def test_adversarial_directory_eof_and_links_keep_original_reference_semantics(census, actual_tree):
