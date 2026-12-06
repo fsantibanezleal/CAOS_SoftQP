@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, replace
@@ -10,7 +11,7 @@ import os
 from pathlib import Path
 import tempfile
 from time import monotonic
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from weakref import WeakKeyDictionary
 
 import numpy as np
@@ -554,13 +555,193 @@ class GeneratedUnit:
         return _digest([self.static, self.curvature, list(self.vectors), list(self.observations)])
 
 
+class _FixtureInvocation:
+    """Excluded control identity, never a scientific capability."""
+    __slots__ = ("__weakref__",)
+
+
+_FIXTURE_INVOCATIONS = WeakKeyDictionary()
+_SOURCE_CONTROLS = WeakKeyDictionary()
+_CURRENT_FIXTURE = ContextVar("fixture_source_invocation", default=None)
+_CURRENT_SOURCE = ContextVar("registered_source_invocation", default=None)
+_INVOCATION_PHASES = {"arm":("ISSUED","ARMED"), "enter":("ARMED","ENTERED"),
+    "attempt":("ENTERED","ATTEMPT"), "audit":("ATTEMPT","AUDITED"),
+    "constructed":("AUDITED","CONSTRUCTED"), "finish":("CONSTRUCTED","CONSUMED"),
+    "cancel":("ISSUED","CANCELLED")}
+
+
+def _invocation_state(invocation):
+    state = (_FIXTURE_INVOCATIONS.get(invocation) if type(invocation) is _FixtureInvocation
+             else _SOURCE_CONTROLS.get(invocation) if type(invocation) is getattr(i1,"SourceInvocation",None) else None)
+    c.ensure(state is not None,"unissued source invocation")
+    return state
+
+
+def _fail_invocation(invocation,error):
+    try: state=_invocation_state(invocation)
+    except c.ContractError: return
+    state.failed=str(error); state.status="FAILED"; state.budget._fail(error)
+    if not state.fixture:
+        i1.fail_source_invocation(invocation)
+
+
+def _check_invocation(invocation,phase="check"):
+    state=_invocation_state(invocation)
+    try:
+        b=state.budget; b._healthy(); b._require_live()
+        c.ensure(state.failed is None and b._scope_epoch is state.epoch,
+                 "source invocation failed or scope epoch changed")
+        if state.fixture:
+            c.ensure(state.context.allow_fixture and monotonic()<state.deadline,
+                     "excluded source invocation expired or lane changed")
+            state.checker()
+        else:
+            bound=i1.check_source_invocation(invocation,phase=phase)
+            c.ensure(bound.callback is state.callback and bound.budget is b and bound.scope_epoch is state.epoch,
+                     "registered source invocation binding changed")
+        if phase!="check":
+            before,after=_INVOCATION_PHASES[phase]
+            with b._construction_lock:
+                c.ensure(state.status==before,"source invocation phase already spent or out of order")
+                state.status=after
+        return state
+    except BaseException as error:
+        _fail_invocation(invocation,error); raise
+
+
+@contextmanager
+def _fixture_invocation(callback,checker,*,context,slot,ordinal,entry,plan_sha256,deadline):
+    b=storage.active(required=True)
+    c.ensure(type(b) is GenerationBudget3 and context.allow_fixture and type(slot) is SourceSlot
+             and type(ordinal) is int and 0<=ordinal<5040 and callable(callback) and callable(checker)
+             and type(deadline) in (int,float) and monotonic()<deadline<=monotonic()+30.001,
+             "invalid excluded source invocation owner")
+    b._healthy(); b._require_live()
+    invocation=_FixtureInvocation()
+    state=SimpleNamespace(callback=callback,checker=checker,context=context,slot=slot,ordinal=ordinal,
+        entry=c.canonical_bytes(entry),plan=plan_sha256,budget=b,epoch=b._scope_epoch,deadline=deadline,
+        fixture=True,authority=None,protocol=None,status="ISSUED",failed=None,unit=None,receipt=None)
+    _FIXTURE_INVOCATIONS[invocation]=state
+    try:
+        yield invocation
+    except BaseException as error:
+        _fail_invocation(invocation,error); raise
+    finally:
+        _FIXTURE_INVOCATIONS.pop(invocation,None)
+
+
+@contextmanager
+def _authorize_invocation(authorize,context,plan,ordinal,slot,entry,deadline):
+    with authorize(ordinal,slot,entry) as approved:
+        b=storage.active()
+        if isinstance(b,GenerationBudget3) and context.allow_fixture:
+            c.ensure(type(approved) is tuple and len(approved)==2,"excluded authorization callback pair differs")
+            with _fixture_invocation(*approved,context=context,slot=slot,ordinal=ordinal,entry=entry,
+                                     plan_sha256=plan,deadline=min(deadline,monotonic()+30)) as invocation:
+                yield (lambda:_run_invocation(invocation,slot,ordinal)),(lambda:_check_invocation(invocation)),invocation
+        elif not context.allow_fixture:
+            c.ensure(type(approved) is getattr(i1,"SourceInvocation",None),
+                     "registered campaign requires an issued source invocation")
+            bound=i1.check_source_invocation(approved)
+            state=SimpleNamespace(callback=bound.callback,checker=None,context=context,slot=slot,ordinal=ordinal,
+                entry=c.canonical_bytes(entry),plan=plan,budget=b,epoch=b._scope_epoch,deadline=None,
+                fixture=False,authority=bound.authority,protocol=bound.protocol_ref,status="ISSUED",failed=None,
+                unit=None,receipt=None)
+            _SOURCE_CONTROLS[approved]=state
+            try:
+                yield (lambda:_run_invocation(approved,slot,ordinal)),(lambda:_check_invocation(approved)),approved
+            except BaseException as error:
+                _fail_invocation(approved,error); raise
+            finally:
+                _SOURCE_CONTROLS.pop(approved,None)
+        else:
+            # Existing explicitly excluded, unaccounted teaching/recovery route.
+            yield approved[0],approved[1],None
+
+
+def _arm_invocation(invocation,intent_path,intent_raw,frontier_raw):
+    state=_check_invocation(invocation)
+    try:
+        intent=_json(intent_raw); frontier=_json(frontier_raw)
+        entry=_json(state.entry)
+        c.ensure(intent==dict(plan_sha256=state.plan,ordinal=state.ordinal,
+                             predecessor=frontier["last_sha256"],**entry)
+                 and frontier["schema"]==_CAMPAIGN_FRONTIER and frontier["plan_sha256"]==state.plan
+                 and frontier["next"]==state.ordinal
+                 and frontier["attempt"]==dict(ordinal=state.ordinal,intent_sha256=c.digest(intent_raw),ready_sha256=None),
+                 "source intent/frontier invocation binding differs")
+        state.budget._bind_intent(invocation,intent_path,intent_raw,frontier_raw,
+                                 (state.plan,state.ordinal,c.digest(intent_raw)))
+        _check_invocation(invocation,"arm")
+    except BaseException as error:
+        _fail_invocation(invocation,error); raise
+
+
+def _unit_receipt(unit):
+    return _digest([_slot_key(unit.slot),unit.fixture,unit.identity,unit.generator_digest,unit.numeric_identity()])
+
+
+def _run_invocation(invocation,slot,ordinal):
+    state=_check_invocation(invocation)
+    b=state.budget
+    entered=False; token=None
+    variable=_CURRENT_FIXTURE if state.fixture else _CURRENT_SOURCE
+    try:
+        c.ensure(state.slot==slot and state.ordinal==ordinal,"source invocation slot or ordinal differs")
+        c.ensure(_CURRENT_FIXTURE.get() is None and _CURRENT_SOURCE.get() is None,
+                 "nested source invocation refused")
+        _check_invocation(invocation,"enter")
+        b._enter_construction(invocation); entered=True
+        token=variable.set(invocation)
+        returned=state.callback()  # OWNED runner observes the ACTUAL callback return.
+        c.ensure(type(returned) is GeneratedUnit and returned is state.unit
+                 and state.receipt==_unit_receipt(returned),
+                 "callback returned prebuilt, substituted or mutated source")
+        _check_invocation(invocation,"finish")
+        return returned
+    except BaseException as error:
+        _fail_invocation(invocation,error); raise
+    finally:
+        if token is not None: variable.reset(token)
+        if entered: b._leave_construction(invocation)
+
+
+@contextmanager
+def _construction_attempt(slot,fixture,authority,context,protocol_ref):
+    invocation=(_CURRENT_FIXTURE if fixture else _CURRENT_SOURCE).get()
+    other=(_CURRENT_SOURCE if fixture else _CURRENT_FIXTURE).get()
+    b=storage.active()
+    if invocation is None and other is None and fixture and not isinstance(b,GenerationBudget3):
+        yield None  # Explicit legacy excluded standalone fixture, no campaign admission.
+        return
+    try:
+        c.ensure(invocation is not None and other is None,"actual source construction invocation unavailable")
+        state=_check_invocation(invocation,"attempt")  # Spend FIRST ATTEMPT before validation/survey/RNG.
+        c.ensure(type(slot) is SourceSlot and slot==state.slot and type(fixture) is bool
+                 and state.fixture is fixture and b is state.budget
+                 and b._construction_current is invocation,
+                 "source constructor differs from current invocation")
+        if not fixture:
+            c.ensure(authority is state.authority and context is state.context and protocol_ref==state.protocol,
+                     "scientific constructor authority/context differs")
+        b.check("pre-draw")
+        _check_invocation(invocation,"audit")
+        yield state
+        c.ensure(state.status=="CONSTRUCTED" and state.failed is None,
+                 "source construction observation missing or failed")
+    except BaseException as error:
+        if invocation is not None: _fail_invocation(invocation,error)
+        elif other is not None: _fail_invocation(other,error)
+        elif isinstance(b,GenerationBudget3): b._fail(error)
+        raise
+
+
 def generate_registered_unit(slot, *, context, protocol_ref, authority=None):
     """Generate the exact scientific source after independent I1 admission."""
     if type(slot) is not SourceSlot:
         raise TypeError("generation requires a validated SourceSlot")
     if type(authority) is not I1Authority or not authority.allows("generate-source"):
         raise RegistrationUnavailable("independently authenticated I1 source, runtime lock and registration unavailable")
-    storage.active(required=True).check()
     unit = _construct_unit(slot, fixture=False, authority=authority, context=context, protocol_ref=protocol_ref)
     _REGISTERED_UNITS[unit] = (authority, unit.numeric_identity())
     return unit
@@ -572,64 +753,69 @@ def generate_fixture_unit(slot):
 
 
 def _construct_unit(slot, *, fixture, authority=None, context=None, protocol_ref=None):
-    if type(slot) is not SourceSlot:
-        raise TypeError("generation requires a validated SourceSlot")
-    source_sha256 = generator_sha256()
-    if not fixture:
-        claim_generator_draw(authority, context=context, protocol_ref=protocol_ref,
-                             generator_slot=_slot_key(slot))
-        c.ensure(source_sha256 == context.generator_sha256, "active generator source differs from I1")
-    coef, operating, perturbation = generators = tuple(
-        _rng(slot.entropy(code, fixture=fixture)) for code in range(3)
-    )
-    initial = tuple(rng.bit_generator.state for rng in generators)
-    family = slot.family
-    value = REGIMES[family][slot.regime]
-    varying_parameters = [[] for _ in range(slot.frame_count)]
-    if family in {"N01", "N02"}:
-        static, curvature, frames, parameters = _scalar(family, value, coef, operating)
-    elif family in {"N03", "N11"}:
-        static, curvature, frames, parameters = _conflicting(family, value, coef, operating)
-    elif family in _BOX_SHAPES:
-        static, curvature, frames, parameters = _box_family(family, value, coef, operating)
-    elif family in {"N09", "N10", "N12"}:
-        static, curvature, frames, parameters, varying_parameters = _mpc_family(family, value, coef, operating)
-    else:
-        static, curvature, frames, parameters = _thermal_family(family, value, coef, operating)
-    parameters.append(_parameter("regime_value", value, _REGIME_UNITS.get(family, "dimensionless"),
-                                 2 if family == "N12" else 1))
-    for code, rng in enumerate(generators):
-        parameters.extend((
-            _state_sha_parameters(initial[code], "initial", code),
-            _state_sha_parameters(rng.bit_generator.state, "final", code),
-        ))
-    c.ensure(perturbation.bit_generator.state == initial[2], "unregistered perturbation RNG draw")
-    c.ensure(len(frames) == slot.frame_count, "generated frame inventory")
-    for side in ("lower", "upper"):
-        mask = [bound is not None for bound in frames[0][side]]
-        c.ensure(all([x is not None for x in frame[side]] == mask for frame in frames),
-                 "source changes finite-bound masks across frames")
-        static[side + "_finite"] = mask
-    identity = "fixture-" + slot.source_id if fixture else slot.source_id
-    observations = tuple({
-        "source_id": identity,
-        "parent_id": identity + "-parent",
-        "family": family,
-        "regime": slot.regime,
-        "split": slot.split,
-        "unit_index": slot.unit,
-        "frame": i,
-        "frame_count": slot.frame_count,
-        "entropy": slot.entropy(0, fixture=fixture),
-        "rng_state": initial[0],
-        "rng_state_sha256": _digest(initial[0]),
-        "state_origin": "contract-fixture" if fixture else "generator-produced",
-        "parameters": sorted(parameters + varying_parameters[i], key=lambda p: p["name"]),
-        "attribution": _THERMAL_ATTRIBUTION if family in {"N13", "N14"} else _ATTRIBUTION,
-        "license": "MIT",
-    } for i in range(slot.frame_count))
-    return GeneratedUnit(slot, fixture, identity, static, curvature, tuple(frames), observations, source_sha256)
-
+    with _construction_attempt(slot,fixture,authority,context,protocol_ref) as observed:
+        if type(slot) is not SourceSlot:
+            raise TypeError("generation requires a validated SourceSlot")
+        source_sha256 = generator_sha256()
+        if not fixture:
+            claim_generator_draw(authority, context=context, protocol_ref=protocol_ref,
+                                 generator_slot=_slot_key(slot))
+            c.ensure(source_sha256 == context.generator_sha256, "active generator source differs from I1")
+        coef, operating, perturbation = generators = tuple(
+            _rng(slot.entropy(code, fixture=fixture)) for code in range(3)
+        )
+        initial = tuple(rng.bit_generator.state for rng in generators)
+        family = slot.family
+        value = REGIMES[family][slot.regime]
+        varying_parameters = [[] for _ in range(slot.frame_count)]
+        if family in {"N01", "N02"}:
+            static, curvature, frames, parameters = _scalar(family, value, coef, operating)
+        elif family in {"N03", "N11"}:
+            static, curvature, frames, parameters = _conflicting(family, value, coef, operating)
+        elif family in _BOX_SHAPES:
+            static, curvature, frames, parameters = _box_family(family, value, coef, operating)
+        elif family in {"N09", "N10", "N12"}:
+            static, curvature, frames, parameters, varying_parameters = _mpc_family(family, value, coef, operating)
+        else:
+            static, curvature, frames, parameters = _thermal_family(family, value, coef, operating)
+        parameters.append(_parameter("regime_value", value, _REGIME_UNITS.get(family, "dimensionless"),
+                                     2 if family == "N12" else 1))
+        for code, rng in enumerate(generators):
+            parameters.extend((
+                _state_sha_parameters(initial[code], "initial", code),
+                _state_sha_parameters(rng.bit_generator.state, "final", code),
+            ))
+        c.ensure(perturbation.bit_generator.state == initial[2], "unregistered perturbation RNG draw")
+        c.ensure(len(frames) == slot.frame_count, "generated frame inventory")
+        for side in ("lower", "upper"):
+            mask = [bound is not None for bound in frames[0][side]]
+            c.ensure(all([x is not None for x in frame[side]] == mask for frame in frames),
+                     "source changes finite-bound masks across frames")
+            static[side + "_finite"] = mask
+        identity = "fixture-" + slot.source_id if fixture else slot.source_id
+        observations = tuple({
+            "source_id": identity,
+            "parent_id": identity + "-parent",
+            "family": family,
+            "regime": slot.regime,
+            "split": slot.split,
+            "unit_index": slot.unit,
+            "frame": i,
+            "frame_count": slot.frame_count,
+            "entropy": slot.entropy(0, fixture=fixture),
+            "rng_state": initial[0],
+            "rng_state_sha256": _digest(initial[0]),
+            "state_origin": "contract-fixture" if fixture else "generator-produced",
+            "parameters": sorted(parameters + varying_parameters[i], key=lambda p: p["name"]),
+            "attribution": _THERMAL_ATTRIBUTION if family in {"N13", "N14"} else _ATTRIBUTION,
+            "license": "MIT",
+        } for i in range(slot.frame_count))
+        unit = GeneratedUnit(slot, fixture, identity, static, curvature, tuple(frames), observations, source_sha256)
+        if observed is not None:
+            observed.unit=unit; observed.receipt=_unit_receipt(unit)
+            invocation=(_CURRENT_FIXTURE if fixture else _CURRENT_SOURCE).get()
+            _check_invocation(invocation,"constructed")
+        return unit
 
 def write_fixture_unit(unit, *, context, protocol_ref, directory=""):
     """Publish one fixture source and its vector files through the real v2 writer.
@@ -1024,7 +1210,6 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
     protocol_parent = _directory_chain(stage, protocol_parts[:-1])
     _durable_write(protocol_parent / protocol_parts[-1], protocol_raw)
     _durable_directory(stage / slot.source_id)
-    _storage_check("pre-draw")
     unit = make_unit()
     problem_hashes, source_records = _unit_hashes(unit)
     staged = replace(_stage_context(context, stage, protocol_ref),
@@ -1034,7 +1219,6 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
     for ref in _check_campaign_result(staged, protocol_ref, slot, entry, result):
         path = c.safe_path(stage, ref["path"], must_exist=True)
         _durable_write(path, i1._read(stage, ref["path"], ref["sha256"]), overwrite=True)
-    _storage_check("pre-ready")
     return result
 
 
@@ -1164,7 +1348,8 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
         intent = c.canonical_bytes({
             "plan_sha256": plan_sha256, "ordinal": ordinal, "predecessor": predecessor, **entry,
         })
-        with authorize(ordinal, slot, entry) as (make_unit, check_active):
+        with _authorize_invocation(authorize,context,plan_sha256,ordinal,slot,entry,
+                                   started+max_wall_seconds) as (make_unit,check_active,invocation):
             check_active()
             if not journal.exists():
                 _durable_directory(journal)
@@ -1175,6 +1360,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                          "campaign attempt lacks its independent intent identity")
                 c.ensure(ready.is_file() and in_flight["ready_sha256"] is not None,
                          "ambiguous campaign attempt after intent: redraw refused")
+                if invocation is not None: _check_invocation(invocation,"cancel")
                 _storage_check("resume-ready")
                 ready_raw = _campaign_file(ready)
                 c.ensure(c.digest(ready_raw) == in_flight["ready_sha256"],
@@ -1192,6 +1378,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 _durable_directory(stage)
                 check_time()
                 check_active()
+                if invocation is not None: _arm_invocation(invocation,attempt/"intent.json",intent,raw)
                 result = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit)
                 ready_raw = c.canonical_bytes(result)
                 _storage_check("pre-ready-publication")
@@ -1224,7 +1411,6 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             advance(ordinal + 1, predecessor, None)
             in_flight = None
             _read_committed_row(context, protocol_ref, journal, plan_sha256, completion_previous, ordinal, slot, entry)
-            _storage_check("pre-cleanup")
             _release_committed_stage(stage, protocol_ref, result)
             _storage_check("post-cleanup")
     check_time()

@@ -169,6 +169,8 @@ class GenerationBudget3:
         self.limit=limit; self.high_water=0; self.total=0; self.census_count=0; self.census_seconds=0.0
         self.opened_count=0; self.closed_count=0; self.failure=None; self.admitted=False
         self._scope_live=False; self._scope_closed=False; self._current_tx=None; self._orphaned_holds=[]
+        self._scope_epoch=object(); self._construction_lock=threading.Lock()
+        self._construction_current=None; self._audit_busy=False; self._spent_intents=set()
         self.records={}; self.identities=set(); self.namespaces={}; self._lock=threading.Lock(); self.native=Native(); self.transactions=0
     def _healthy(self):
         c.ensure(self.failure is None,'generation storage already failed: '+str(self.failure))
@@ -188,12 +190,50 @@ class GenerationBudget3:
                      "scientific writer requires its current original transaction")
         except BaseException as error:
             self._fail(error); raise
-    def _acquire(self):
+    def _acquire(self,*,mutation=False):
+        try:
+            self._healthy(); self._require_live()
+            with self._construction_lock:
+                c.ensure(not self._audit_busy,'overlapping generation reservation or audit refused')
+                c.ensure(not mutation or self._construction_current is None,
+                         'owned mutation during source construction refused')
+                self._audit_busy=True
+            if not self._lock.acquire(False):
+                with self._construction_lock: self._audit_busy=False
+                raise c.ContractError('overlapping generation reservation or audit refused')
+        except BaseException as error:
+            self._fail(error); raise
+    def _release(self):
+        self._lock.release()
+        with self._construction_lock: self._audit_busy=False
+    def _enter_construction(self,invocation):
         self._healthy(); self._require_live()
-        if not self._lock.acquire(False):
-            error=c.ContractError("overlapping generation reservation or audit refused")
-            self._fail(error)
-            raise error
+        with self._construction_lock:
+            c.ensure(not self._audit_busy and self._construction_current is None,
+                     'overlapping source construction refused')
+            self._construction_current=invocation
+    def _leave_construction(self,invocation):
+        with self._construction_lock:
+            c.ensure(self._construction_current is invocation,'source construction owner changed')
+            self._construction_current=None
+    def _bind_intent(self,invocation,intent_path,intent_raw,frontier_raw,identity):
+        self._acquire()
+        try:
+            c.ensure(identity not in self._spent_intents and len(self._spent_intents)<5040,
+                     'source intent already spent or inventory exceeded')
+            for path,raw in ((Path(intent_path),intent_raw),(self.frontier,frontier_raw)):
+                c.ensure(path in self.records and not self.records[path].directory,
+                         'source control record lacks held custody')
+                row=self.records[path]
+                c.ensure(row.sha256==c.digest(raw),'source control record digest differs')
+                now=self.native.inspect(path,row.handle,False,sha=row.sha256)
+                c.ensure((now.identity,now.size,now.basic)==(row.identity,row.size,row.basic),
+                         'source control record identity changed')
+                self._parent(path)
+            self._spent_intents.add(identity)
+        except BaseException as error:
+            self._fail(error); raise
+        finally: self._release()
     def _cap(self,extra=0):
         value=self.total+extra; self.high_water=max(self.high_water,value)
         c.ensure(value<=self.limit,'aggregate generation artifact disk budget exceeded')
@@ -274,7 +314,7 @@ class GenerationBudget3:
         try:
             return self._audit(reason)
         finally:
-            self._lock.release()
+            self._release()
     def _audit(self,reason):
         self._healthy(); started=monotonic()
         try:
@@ -318,7 +358,8 @@ class GenerationBudget3:
                     except BaseException as error:
                         self._fail(error); close_errors.append(error)
             self.records.clear(); self.identities.clear(); self.namespaces.clear(); self._orphaned_holds.clear()
-            self._scope_live=False; self._scope_closed=True; storage._ACTIVE.reset(token)
+            self._scope_live=False; self._scope_closed=True; self._scope_epoch=None
+            self._construction_current=None; self._spent_intents.clear(); storage._ACTIVE.reset(token)
             if original is not None:
                 for error in close_errors:
                     original.add_note("generation custody close also failed: "+str(error))
@@ -326,7 +367,7 @@ class GenerationBudget3:
                 raise close_errors[0]
     @contextmanager
     def transaction(self,path,size,*,expected_sha256,publication,overwrite=False):
-        self._acquire()
+        self._acquire(mutation=True)
         tx=None
         try:
             self._healthy(); c.ensure(self.admitted,'generation storage requires explicit scope admission')
@@ -358,7 +399,7 @@ class GenerationBudget3:
                     if row is not None: self._orphaned_holds.append(row)
         finally:
             self._current_tx=None
-            self._lock.release()
+            self._release()
         if close_error is not None:
             if original is not None:
                 original.add_note("generation transaction close also failed: "+str(close_error))
@@ -385,7 +426,7 @@ class GenerationBudget3:
             self.native.close(h); self.closed_count+=1
     def remove(self,paths):
         self._healthy(); self.check('pre-cleanup')
-        self._acquire()
+        self._acquire(mutation=True)
         try:
             for path in paths:
                 path=Path(path); self._parent(path)
@@ -393,19 +434,19 @@ class GenerationBudget3:
                 row=self._drop(path); self._delete_owned(path,row)
                 self._refresh(path.parent,{},removed=(path.name,))
         except BaseException as error: self._fail(error); raise
-        finally: self._lock.release()
+        finally: self._release()
     def remove_directory(self,path):
         self._healthy(); path=Path(path); self._parent(path)
-        self._acquire()
+        self._acquire(mutation=True)
         try:
             c.ensure(path in self.records and self.records[path].directory and not self.native.namespace(self.records[path].handle),'generation cleanup directory is not empty')
             row=self._drop(path); self._delete_owned(path,row)
             self._refresh(path.parent,{},removed=(path.name,))
         except BaseException as error: self._fail(error); raise
-        finally: self._lock.release()
+        finally: self._release()
     @contextmanager
     def directory(self,target):
-        self._acquire()
+        self._acquire(mutation=True)
         tx=None
         try:
             self._healthy(); target=Path(target); self._parent(target)
