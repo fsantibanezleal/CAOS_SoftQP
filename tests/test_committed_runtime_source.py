@@ -249,8 +249,9 @@ def test_committed_factory_publishes_only_after_final_checkout_check(repo, tmp_p
     destination = tmp_path / "published"
     summary = {"status": "excluded-test-only"}
 
-    def fake_build(product, work, installed, parent, support, stage, *, source_commit):
+    def fake_build(product, work, installed, parent, support, stage, *, source_commit, receipt_options):
         assert not destination.exists() and source_commit == commit
+        assert receipt_options is None
         source.admitted_checkout(product, source_commit)
         stage.mkdir()
         (stage / "provenance.json").write_bytes(b"excluded test profile\n")

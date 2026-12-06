@@ -36,6 +36,19 @@ The qualification source snapshot cannot dispatch registered generation. A verif
 
 The six-path factory keeps qualification mode as its default. Add `--source-commit <full-40-character-SHA>` to select committed mode. Use exact absolute paths for the product checkout, owned scratch, installed runtime, baseline profile, excluded tools and a new destination. Scratch and destination must be external, distinct and separate from every input. Scratch holds the previously verified `requirements.lock`, `additions.json` and four public dependency wheels. No dependency installation occurs in the factory.
 
+Both modes also require explicitly nominated reviewed inputs: `--host-receipt`,
+`--host-receipt-sha256`, `--derived-receipt`, `--derived-receipt-sha256`,
+`--derived-profile`, `--derived-profile-sha256` and `--derived-source`. The caller
+obtains the expected hashes independently. The factory checks current host bytes
+and a fresh Microsoft Authenticode result against the unchanged host receipt. It
+checks the four installed PyG recipe files against the independently pinned render
+profile, and compares the nominated retained render to that profile and the recipe
+observation. The generated Python file is retained but never executed by the factory.
+Raw receipts keep their original excluded-software classification; they do not
+issue registration or scientific authority. The profile retains and binds all four
+evidence files, and its verifier checks their bytes again before launch. Missing,
+changed, aliased or unpinned receipt inputs refuse admission.
+
 Committed mode reconstructs the complete fixed numerical and guard scope from actual Git blobs with replacement-object resolution disabled. It rejects changed, omitted, aliased or non-blob inputs and compares checkout bytes directly, including newline bytes. Unrelated work outside that fixed scope remains untouched. It retains a verified external snapshot and exact Git inventory, then publishes the profile directory only after the final HEAD and scope check. An interrupted pending directory remains diagnostic evidence and has no final-profile name.
 
 For committed profiles, pass the original admitted checkout as `--source` when running the verifier. The live verifier independently reconstructs the Git scope before imports; it does not accept a caller-supplied subset. Qualification and committed profiles can run the fixed excluded controls, which never issue I1. A committed profile alone grants no permission to draw sources, fit models or evaluate held-out data: genuine independently pinned operation-specific authority remains required.

@@ -8,6 +8,9 @@ import shutil
 import subprocess
 import sys
 import secrets
+import os
+import re
+import stat
 from zipfile import ZipFile
 
 from custody import encode, inventory, require, sha
@@ -19,9 +22,122 @@ ADDITIONS = {
     "referencing": "referencing/__init__.py",
     "rpds-py": "rpds/__init__.py",
 }
+DERIVED_MODULE = "torch_geometric.nn.conv.le_conv_LEConv_propagate"
+DERIVED_RECIPE_FILES = (
+    "Lib/site-packages/torch_geometric/nn/conv/le_conv.py",
+    "Lib/site-packages/torch_geometric/nn/conv/message_passing.py",
+    "Lib/site-packages/torch_geometric/nn/conv/propagate.jinja",
+    "Lib/site-packages/torch_geometric/template.py",
+)
 
 
-def _build(product, scratch, runtime, baseline, test_tools, destination, *, source_commit=None):
+def _checked_bytes(path, limit=2 * 1024 * 1024):
+    require(isinstance(path, Path) and path.is_absolute()
+            and path.resolve(strict=True).parts == path.parts, "receipt path must be exact and absolute")
+    for component in (*reversed(path.parents), path):
+        facts = component.lstat()
+        require(not stat.S_ISLNK(facts.st_mode)
+                and not getattr(facts, "st_file_attributes", 0) & 0x400, "receipt path alias")
+    facts = path.stat()
+    require(stat.S_ISREG(facts.st_mode) and facts.st_nlink == 1 and facts.st_size <= limit,
+            "receipt file alias or size limit")
+    raw = path.read_bytes()
+    require(len(raw) == facts.st_size, "receipt file changed while reading")
+    return raw
+
+
+def _pinned_json(path, expected):
+    require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected),
+            "independent receipt SHA256 required")
+    raw = _checked_bytes(path)
+    require(sha(raw) == expected, "independently pinned receipt differs")
+    value = json.loads(raw)
+    require(isinstance(value, dict), "receipt must be an object")
+    return value, raw
+
+
+def _authenticode(path):
+    require(os.name == "nt", "host-native signature admission requires Windows")
+    executable = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    require(executable.is_absolute() and executable.is_file(), "system signature verifier is unavailable")
+    command = (
+        "$softqpSignature=Get-AuthenticodeSignature -LiteralPath $env:SOFTQP_RECEIPT_HOST -ErrorAction Stop; "
+        "@{status=[string]$softqpSignature.Status;publisher=$softqpSignature.SignerCertificate.Subject;"
+        "thumbprint=$softqpSignature.SignerCertificate.Thumbprint}|ConvertTo-Json -Compress"
+    )
+    # PowerShell 7 exports a module path incompatible with Windows PowerShell's
+    # security module. Let the fixed system executable construct its own path.
+    environment = {key: value for key, value in os.environ.items()
+                   if key.casefold() not in {"psmodulepath", "psmoduleanalysiscachepath"}}
+    environment["SOFTQP_RECEIPT_HOST"] = str(path)
+    result = subprocess.run([str(executable), "-NoProfile", "-NonInteractive", "-Command", command],
+        env=environment, capture_output=True, text=True,
+        timeout=30, check=True)
+    require(not result.stderr.strip(), "system signature verifier reported an error")
+    return json.loads(result.stdout)
+
+
+def validate_receipts(*, runtime, host_receipt=None, host_receipt_sha256=None,
+                      derived_receipt=None, derived_receipt_sha256=None,
+                      derived_profile=None, derived_profile_sha256=None, derived_source=None):
+    """Revalidate reviewed code identities, never issue scientific approval."""
+    host, host_raw = _pinned_json(host_receipt, host_receipt_sha256)
+    require(set(host) == {"bytes", "path", "publisher", "sha256", "status", "thumbprint"},
+            "host-native receipt fields differ")
+    require(isinstance(host["path"], str), "host-native path must be text")
+    host_path = Path(host["path"])
+    host_bytes = _checked_bytes(host_path)
+    require(host_path.name.casefold() == "mpoav.dll" and host["status"] == "Valid"
+            and isinstance(host["publisher"], str)
+            and host["publisher"].startswith("CN=Microsoft Windows, O=Microsoft Corporation,")
+            and type(host["bytes"]) is int and host["bytes"] == len(host_bytes)
+            and host["sha256"] == sha(host_bytes), "host-native bytes or signature receipt differ")
+    signature = _authenticode(host_path)
+    require(signature == {key: host[key] for key in ("status", "publisher", "thumbprint")}
+            and _checked_bytes(host_path) == host_bytes, "fresh host-native signature differs")
+    reviewed, reviewed_raw = _pinned_json(derived_profile, derived_profile_sha256)
+    derived = reviewed.get("scientific_runtime", {}).get("derived_python", {})
+    require(isinstance(derived, dict) and set(derived) == {DERIVED_MODULE},
+            "reviewed derived module scope differs")
+    declaration = derived[DERIVED_MODULE]
+    require(isinstance(declaration, dict) and set(declaration) == {"identity", "recipe"}
+            and isinstance(declaration["recipe"], dict)
+            and set(declaration["recipe"]) == set(DERIVED_RECIPE_FILES),
+            "reviewed four-file recipe differs")
+    identity = declaration["identity"]
+    require(isinstance(identity, list) and len(identity) == 2 and type(identity[0]) is int
+            and isinstance(identity[1], str) and re.fullmatch(r"[0-9a-f]{64}", identity[1]),
+            "reviewed render identity is invalid")
+    for relative, fingerprint in declaration["recipe"].items():
+        require(isinstance(fingerprint, str) and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+                and sha(_checked_bytes(runtime / relative)) == fingerprint,
+                "installed derived recipe bytes differ")
+    generated = _checked_bytes(derived_source)
+    require(declaration["identity"] == [len(generated), sha(generated)],
+            "reviewed generated source differs")
+    receipt, derived_raw = _pinned_json(derived_receipt, derived_receipt_sha256)
+    observations = receipt.get("observed")
+    require(receipt.get("recipe_only_excluded_software_control") is True
+            and receipt.get("torch") == "2.15.0+cpu"
+            and isinstance(observations, list) and len(observations) == 1
+            and isinstance(observations[0], dict)
+            and observations[0].get("module") == DERIVED_MODULE
+            and observations[0].get("sha256") == sha(generated)
+            and observations[0].get("bytes") == len(generated)
+            and observations[0].get("template_sha256") == declaration["recipe"][DERIVED_RECIPE_FILES[2]],
+            "reviewed recipe observation differs")
+    retained = {"host-native-receipt.json": host_raw, "derived-recipe-receipt.json": derived_raw,
+                "reviewed-render-profile.json": reviewed_raw, "derived-render.py": generated}
+    fields = dict(host_native=dict(file=str(host_path), identity=[len(host_bytes), sha(host_bytes)],
+                                  signature_receipt_sha256=host_receipt_sha256),
+                  derived_python=derived,
+                  source_receipts={name: [len(raw), sha(raw)] for name, raw in retained.items()})
+    return fields, retained
+
+
+def _build(product, scratch, runtime, baseline, test_tools, destination, *, source_commit=None,
+           receipt_options=None):
+    receipt_fields, retained_receipts = validate_receipts(runtime=runtime, **(receipt_options or {}))
     baseline_profile = (baseline / "provenance.json").read_bytes()
     require(sha(baseline_profile) == BASELINE_SHA, "baseline profile SHA256 differs")
     profile = json.loads(baseline_profile)
@@ -45,6 +161,9 @@ def _build(product, scratch, runtime, baseline, test_tools, destination, *, sour
         committed = snapshot(product, source_commit, source)
     shutil.copytree(test_tools, tools, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(baseline, destination)
+    for name, raw in retained_receipts.items():
+        with (destination / name).open("xb") as handle:
+            handle.write(raw)
     lock = (scratch / "requirements.lock").read_bytes()
     require(lock.startswith((baseline / "requirements.lock").read_bytes()), "inherited lock changed")
     (destination / "requirements.lock").write_bytes(lock)
@@ -147,6 +266,7 @@ def _build(product, scratch, runtime, baseline, test_tools, destination, *, sour
             committed_git_manifest_sha256=sha(encode(committed)),
         )
     profile["parent_profile_sha256"] = BASELINE_SHA
+    profile["scientific_runtime"].update(receipt_fields)
     profile["requirements_sha256"] = sha(lock)
     profile["status"] = ("SCIENTIFIC_PRODUCT_RUNTIME_QUALIFICATION_CANDIDATE" if committed is None
                          else "SCIENTIFIC_PRODUCT_RUNTIME_COMMITTED_CANDIDATE")
@@ -155,9 +275,11 @@ def _build(product, scratch, runtime, baseline, test_tools, destination, *, sour
             "counts": {key: len(value) for key, value in manifest.items()}}
 
 
-def build(product, scratch, runtime, baseline, test_tools, destination, *, source_commit=None):
+def build(product, scratch, runtime, baseline, test_tools, destination, *, source_commit=None,
+          receipt_options=None):
     if source_commit is None:
-        return _build(product, scratch, runtime, baseline, test_tools, destination)
+        return _build(product, scratch, runtime, baseline, test_tools, destination,
+                      receipt_options=receipt_options)
     require(product.is_absolute() and product.resolve(strict=True).parts == product.parts,
             "committed profile requires an exact absolute product checkout")
     require(destination.is_absolute() and destination.resolve().parts == destination.parts
@@ -177,7 +299,8 @@ def build(product, scratch, runtime, baseline, test_tools, destination, *, sourc
     staged = parent / (destination.name + ".pending-" + secrets.token_hex(12))
     # The builder's copytree creates this exclusive stage. A failed stage remains
     # diagnostic evidence; only a complete verified profile gains the final name.
-    summary = _build(product, scratch, runtime, baseline, test_tools, staged, source_commit=source_commit)
+    summary = _build(product, scratch, runtime, baseline, test_tools, staged,
+                     source_commit=source_commit, receipt_options=receipt_options)
     from committed_source import admitted_checkout
 
     admitted_checkout(product, source_commit)
@@ -190,10 +313,17 @@ if __name__ == "__main__":
     for name in ("product", "scratch", "runtime", "baseline", "test_tools", "destination"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--source-commit")
+    for name in ("host_receipt", "derived_receipt", "derived_profile", "derived_source"):
+        parser.add_argument("--" + name.replace("_", "-"), type=Path, required=True)
+    for name in ("host_receipt_sha256", "derived_receipt_sha256", "derived_profile_sha256"):
+        parser.add_argument("--" + name.replace("_", "-"), required=True)
     args = parser.parse_args()
     if args.source_commit is None:
         for name in ("product", "scratch", "runtime", "baseline", "test_tools", "destination"):
             setattr(args, name, getattr(args, name).resolve())
+    receipt_names = ("host_receipt", "host_receipt_sha256", "derived_receipt", "derived_receipt_sha256",
+                     "derived_profile", "derived_profile_sha256", "derived_source")
     result = build(args.product, args.scratch, args.runtime, args.baseline, args.test_tools, args.destination,
-                   source_commit=args.source_commit)
+                   source_commit=args.source_commit,
+                   receipt_options={name: getattr(args, name) for name in receipt_names})
     print(json.dumps(result, sort_keys=True))

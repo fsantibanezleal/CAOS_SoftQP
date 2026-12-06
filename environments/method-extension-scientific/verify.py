@@ -50,6 +50,28 @@ def source_code(path, expected):
     return scope
 
 
+def verify_source_receipts(profile_root, stamp):
+    """Retained reviewed inputs are evidence, never scientific approval."""
+    declared = stamp.get("source_receipts")
+    if declared is None:
+        require(stamp["source_kind"] != "committed-product-checkout",
+                "committed runtime source receipts are absent")
+        return
+    names = {"host-native-receipt.json", "derived-recipe-receipt.json",
+             "reviewed-render-profile.json", "derived-render.py"}
+    require(isinstance(declared, dict) and set(declared) == names, "runtime receipt inventory differs")
+    for name, identity in declared.items():
+        require(isinstance(identity, list) and len(identity) == 2 and type(identity[0]) is int
+                and 0 <= identity[0] <= 2 * 1024 * 1024
+                and isinstance(identity[1], str) and re.fullmatch(r"[0-9a-f]{64}", identity[1]),
+                "runtime receipt identity is invalid")
+        path = profile_root / name
+        require(path.is_file() and path.resolve(strict=True).parts == path.parts
+                and path.stat().st_nlink == 1 and path.stat().st_size == identity[0],
+                "runtime receipt file alias or size differs")
+        require(len(load(path, identity[1])) == identity[0], "runtime receipt bytes differ")
+
+
 def configuration(args):
     profile = json.loads(load(args.profile / "provenance.json", args.expected_profile_sha256))
     stamp = profile["scientific_runtime"]
@@ -60,6 +82,7 @@ def configuration(args):
             "incomplete runtime custody inventory")
     require(stamp["source_kind"] in ("qualification-snapshot-of-product-worktree", "committed-product-checkout"),
             "unknown product source provenance")
+    verify_source_receipts(args.profile, stamp)
     if stamp["source_kind"] == "committed-product-checkout":
         verify_committed_source(args, stamp, manifest)
     return profile, stamp, manifest
