@@ -3,13 +3,13 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/fsantibanezleal/CAOS_SoftQP/ci.yml?branch=main&label=CI)](https://github.com/fsantibanezleal/CAOS_SoftQP/actions)
 [![License](https://img.shields.io/github/license/fsantibanezleal/CAOS_SoftQP)](LICENSE)
 [![Version](https://img.shields.io/github/v/tag/fsantibanezleal/CAOS_SoftQP?label=version&sort=semver)](https://github.com/fsantibanezleal/CAOS_SoftQP/tags)
-**The [research-preview releases](https://github.com/fsantibanezleal/CAOS_SoftQP/releases) are available at the [verified public workbench](https://fsantibanezleal.github.io/CAOS_SoftQP/).** Both registered timing-improvement criteria remain unsuccessful; deployment establishes availability, not scientific qualification or operational benefit. The served build identifies its exact version and commit in `build.json`.
+**Product URL: [https://softqp.fasl-work.com/](https://softqp.fasl-work.com/).** The [research-preview releases](https://github.com/fsantibanezleal/CAOS_SoftQP/releases) preserve two historical timing studies. Both registered timing-improvement criteria remain unsuccessful; deployment establishes availability, not scientific qualification or operational benefit. The served build identifies its exact version and commit in `build.json`.
 
 [Software archive, latest version](https://doi.org/10.5281/zenodo.23891595) · [native LaTeX sources](manuscripts/README.md)
 
-Explore seven soft-constraint QP methods and the evidence from two timing studies.
+Study seven historical soft-constraint QP methods, and use twelve implementations through the public SDK. The historical replay and the prospective full learned-method comparison have separate evidence boundaries.
 
-*Explora siete métodos para QP con restricciones blandas y la evidencia de dos estudios de tiempos.*
+*Estudia siete métodos históricos para QP con restricciones blandas y usa doce implementaciones mediante el SDK público. La reproducción histórica y la comparación completa con métodos aprendidos tienen alcances de evidencia separados.*
 
 ## Areas
 

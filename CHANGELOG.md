@@ -3,6 +3,13 @@
 All notable changes to this product. Versions are X.XX.XXX (VERSION is the single source); every release is
 tagged.
 
+## Unreleased
+
+### Changed
+
+- Adopt released Product Template0.15.017 and exact App Shell0.26.4, including executive schema2.1, decoded content controls, published-method notebook metadata and session-relative artifact protection.
+- Document all twelve SDK implementations and the complete learning-contract/stage inventory, preserving the original numerical studies and their negative timing results.
+
 ## [0.01.003], 2026-11-10
 
 ### Fixed

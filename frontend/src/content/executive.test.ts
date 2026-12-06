@@ -1,5 +1,5 @@
 // The example's executive view (CAOS_MANAGE conventions/problem-context-first.md, decided 2026-10-13): an executive frame of a
-// problem space, general, never a client and never a pitch, valid against the shell's schema 2.0.0, with three illustrations
+// problem space, general, never a client and never a pitch, valid against the shell's schema 2.1.0, with three illustrations
 // that meet the standard the shell's gate measures in the page (WB-007).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -131,11 +131,11 @@ function citations(): Array<{ source: string; tab: number }> {
 
 describe('the example executive view', () => {
   it('pins the admitted shared shell release with linked scenes and StoryFrame', () => {
-    expect(pkg.dependencies['@fasl-work/caos-app-shell']).toBe('0.26.3');
-    expect(EXECUTIVE_SCHEMA_VERSION).toBe('2.0.0');
+    expect(pkg.dependencies['@fasl-work/caos-app-shell']).toBe('0.26.4');
+    expect(EXECUTIVE_SCHEMA_VERSION).toBe('2.1.0');
   });
 
-  it('the example executive data is valid against schema 2.0.0', () => {
+  it('the example executive data is valid against schema 2.1.0', () => {
     expect(validateExecutive(executive)).toEqual([]);
     expect(FOUR_CS).toHaveLength(4);
     expect(executive.proposal.four_cs.map((r) => r.c.en)).toEqual(['Choice', 'Context', 'Cost', 'Control']);
