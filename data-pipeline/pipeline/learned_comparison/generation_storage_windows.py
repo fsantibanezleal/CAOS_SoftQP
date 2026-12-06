@@ -174,6 +174,8 @@ class GenerationBudget3:
         c.ensure(self.failure is None,'generation storage already failed: '+str(self.failure))
     def _fail(self,error):
         if self.failure is None: self.failure=str(error)
+        from .generation_validation_cache import fail_owner
+        fail_owner(self)
     def _require_live(self):
         from . import generation_budget as storage
         c.ensure(self._scope_live and not self._scope_closed and self.admitted and storage.active() is self,
@@ -297,8 +299,10 @@ class GenerationBudget3:
         token=storage._ACTIVE.set(self); self._scope_live=True
         try:
             self._admit(tuple(leases),scientific)
-            yield self
-            self.check('final')
+            from .generation_validation_cache import generation_scope
+            with generation_scope(self):
+                yield self
+                self.check('final')
         except BaseException as error:
             self._fail(error); raise
         finally:

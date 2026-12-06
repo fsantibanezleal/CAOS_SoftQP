@@ -43,3 +43,8 @@ Pending after U1 acceptance: isolated environment/ABI admission, actual comparat
 ### Policy3 generation accounting
 
 Implement the independently reviewed original-R4 accepted-state hierarchy with typed real writer/lease/directory lifecycle hooks; preserve legacy policy2 failures, exact canonical payloads and fresh reader checks. Validate hostile file/directory streams and same-ID handoffs, actual completion/recovery/cleanup and full representative-population32frame resource timing. No production profile/I1 or genuine draw follows from focused controls. Final capacity and independent implementation acceptance remain open.
+
+
+| Task | Depends on | Requirements | Work | Gate |
+|---|---|---|---|---|
+| GS2 | GS1 actual admitted scope | LC-043; LC-014, LC-015, LC-021, LC-025, LC-037 remain unchanged | Implement bounded generation/admission-local pure reuse with original fallback and detached results; independently review code and retain original full-source failures. | `tests/test_generation_validation_cache.py`; original contracts/stream/storage regressions; independent review. Native/profile/permit work and actual whole-source capacity remain separate pending gates. |

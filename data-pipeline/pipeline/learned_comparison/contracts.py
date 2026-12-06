@@ -27,6 +27,8 @@ from typing import Any, Literal, Mapping, TypedDict
 
 from jsonschema import Draft202012Validator, FormatChecker, validators
 
+from . import generation_validation_cache as _pure_cache
+
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "docs/contracts/schemas"
 DESIGN_MANIFEST_SHA256 = "e098010809f8b4cbb57f04e70279bf0b3f4aa90994be8a1ae022bbb52a4c7fb0"
@@ -394,7 +396,8 @@ def _admission(context, *, fresh=False):
     session = _AdmissionSession(context)
     token = _SESSION.set(session)
     try:
-        yield session
+        with _pure_cache.admission_segment(session):
+            yield session
     finally:
         _SESSION.reset(token)
 
@@ -514,10 +517,105 @@ StrictValidator = validators.extend(Draft202012Validator, type_checker=_types)
 
 
 @lru_cache(maxsize=32)
-def _validator(raw: bytes):
+def _validator_original(raw: bytes):
     schema = strict_loads(raw)
     StrictValidator.check_schema(schema)
     return StrictValidator(schema, format_checker=_formats)
+
+
+# Contents matter: FormatChecker is mutable even when its object identity is fixed.
+_FORMAT_BASELINE = dict(_formats.checkers)
+_VALIDATOR_CLASS = StrictValidator
+_VALIDATORS_BASELINE = dict(StrictValidator.VALIDATORS)
+_TYPE_CHECKER_BASELINE = StrictValidator.TYPE_CHECKER
+_TYPE_BINDINGS_BASELINE = dict(StrictValidator.TYPE_CHECKER._type_checkers)
+
+
+def _schema_cache_key(base, raw, document):
+    current = _pure_cache.usable()
+    if (current is None or type(raw) is not bytes or len(raw) > current.max_entry_bytes
+            or type(document) is not dict or not _pure_cache.native_tree(document)
+            or StrictValidator is not _VALIDATOR_CLASS
+            or base.format_checker is not _formats or _formats.checkers != _FORMAT_BASELINE
+            or StrictValidator.VALIDATORS != _VALIDATORS_BASELINE
+            or StrictValidator.TYPE_CHECKER is not _TYPE_CHECKER_BASELINE
+            or dict(StrictValidator.TYPE_CHECKER._type_checkers) != _TYPE_BINDINGS_BASELINE):
+        return None
+    try:
+        schema = strict_loads(raw)
+        reference = StrictValidator(schema, format_checker=_formats)
+        if (base._registry is not reference._registry or base._resolver != reference._resolver
+                or not _pure_cache.schema_eligible(schema)
+                or not _pure_cache.native_tree(base.schema)
+                or canonical_bytes(base.schema) != canonical_bytes(schema)):
+            return None
+        encoded = canonical_bytes(document)
+        if len(encoded) > current.max_entry_bytes:
+            return None
+        return ("schema", raw, encoded)
+    except (ContractError, ValueError, TypeError, OverflowError, RecursionError):
+        # Eligibility never changes the ORIGINAL validator's errors or semantics.
+        return None
+
+
+class _GenerationValidator:
+    """Ephemeral adapter; the global LRU retains only ORIGINAL validators."""
+    def __init__(self, base, raw):
+        self.base, self.raw = base, raw
+
+    def __getattr__(self, name):
+        return getattr(self.base, name)
+
+    def validate(self, document, *args, **kwargs):
+        if args or kwargs:
+            return self.base.validate(document, *args, **kwargs)
+        key = _schema_cache_key(self.base, self.raw, document)
+        current = _pure_cache.usable()
+        if key is not None and current is not None:
+            if current.get(key) is not _pure_cache.MISSING:
+                return None
+            self.base.validate(strict_loads(key[2]))
+            current.put(key, True)
+            return None
+        return self.base.validate(document)
+
+    def iter_errors(self, document, *args, **kwargs):
+        # Resolve lifetime at ITERATION, not at generator creation. Never retain a
+        # scope-owned cache through a lazy generator or global validator LRU.
+        if args or kwargs:
+            yield from self.base.iter_errors(document, *args, **kwargs)
+            return
+        key = _schema_cache_key(self.base, self.raw, document)
+        current = _pure_cache.usable()
+        if key is not None and current is not None and current.get(key) is not _pure_cache.MISSING:
+            return
+        target = strict_loads(key[2]) if key is not None else document
+        failed = False
+        for error in self.base.iter_errors(target):
+            failed = True
+            yield error
+        if not failed and key is not None and current is not None:
+            current.put(key, True)
+
+
+def _validator(raw: bytes):
+    base = _validator_original(raw)
+    return _GenerationValidator(base, raw) if _pure_cache.usable() is not None else base
+
+
+def _authority_value(raw):
+    current = _pure_cache.usable()
+    if current is None or type(raw) is not bytes or len(raw) > current.max_entry_bytes:
+        return strict_loads(raw)
+    key = ("authority", raw)
+    value = current.get(key)
+    if value is _pure_cache.MISSING:
+        parsed = strict_loads(raw)
+        if not _pure_cache.native_tree(parsed):
+            return parsed
+        value = _pure_cache.freeze(parsed)
+        current.put(key, value)
+    return _pure_cache.thaw(value)
 
 
 def schema_validate(document: dict[str, Any]) -> None:
@@ -631,23 +729,23 @@ class Authority:
 
     @property
     def manifest(self):
-        return strict_loads(self._manifest)
+        return _authority_value(self._manifest)
 
     @property
     def matrix(self):
-        return strict_loads(self._matrix)
+        return _authority_value(self._matrix)
 
     @property
     def rules(self):
-        return strict_loads(self._rules)
+        return _authority_value(self._rules)
 
     @property
     def inventory(self):
-        return strict_loads(self._inventory)
+        return _authority_value(self._inventory)
 
     @property
     def controls(self):
-        return strict_loads(self._controls)["controls"]
+        return _authority_value(self._controls)["controls"]
 
     @classmethod
     def load(cls, root: Path) -> "Authority":
@@ -920,6 +1018,15 @@ def exact_curvature(P: list[list[float]]) -> tuple[int, list[str]]:
     ensure(all(len(r) == n for r in P), "Hessian shape")
     ensure(all(P[i][j] == P[j][i] for i in range(n) for j in range(n)), "exact Hessian symmetry")
     a = [[rational(v) for v in row] for row in P]
+    # Original shape/symmetry and EVERY lossless rational scalar are admitted
+    # before lookup. Exotic direct carriers always keep original computation.
+    current = _pure_cache.usable()
+    cacheable = n <= 64 and n * n <= _pure_cache.MAX_NODES and type(P) is list and all(type(row) is list and all(type(v) in (int, float) for v in row) for row in P)
+    key = ("curvature", tuple(tuple(row) for row in a)) if current is not None and cacheable else None
+    if key is not None:
+        found = current.get(key)
+        if found is not _pure_cache.MISSING:
+            return found[0], list(found[1])
     pivots = []
     rank = 0
     for k in range(n):
@@ -936,6 +1043,8 @@ def exact_curvature(P: list[list[float]]) -> tuple[int, list[str]]:
                     for j in range(i, n):
                         value = a[j][i] - a[i][k] * a[j][k] / pivot
                         a[j][i] = a[i][j] = value
+    if key is not None:
+        current.put(key, (rank, tuple(pivots)))
     return rank, pivots
 
 
