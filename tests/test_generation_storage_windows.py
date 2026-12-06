@@ -213,3 +213,62 @@ def test_adversarial_policy2_scope_and_campaign_cannot_silently_migrate(monkeypa
     monkeypatch.setattr(g,'_dispatch_context',lambda *args:pytest.fail('old policy reached authority or output'))
     raw=c.canonical_bytes({'schema':'softqp.r4.generate-campaign-request/1','plan_sha256':'2'*64})
     with pytest.raises(c.ContractError,match='unknown campaign dispatch schema'):g.dispatch_registered_campaign(raw,object())
+
+
+def test_adversarial_nested_reservation_cannot_be_caught_to_accept_outer_state(tmp_path):
+    from pipeline.learned_comparison import generation_budget as storage
+    root,b=make_budget(tmp_path)
+    with pytest.raises(c.ContractError,match="failed"):
+        with b.scope():
+            with storage.writing(root/"first",1,expected_sha256=c.digest(b"x")):
+                with pytest.raises(c.ContractError,match="overlapping"):
+                    with storage.writing(root/"second",1,expected_sha256=c.digest(b"x")):
+                        pytest.fail("nested reservation reached bytes")
+    assert not list(root.iterdir())
+
+
+def test_adversarial_audit_cannot_overlap_a_writer_or_rebaseline_its_temporary(tmp_path):
+    from pipeline.learned_comparison import generation_budget as storage
+    root,b=make_budget(tmp_path)
+    with pytest.raises(c.ContractError,match="failed"):
+        with b.scope():
+            with storage.writing(root/"first",1,expected_sha256=c.digest(b"x")):
+                with pytest.raises(c.ContractError,match="overlapping"):
+                    b.check()
+    assert not list(root.iterdir())
+
+
+def test_adversarial_scope_close_failure_does_not_mask_original_exception(tmp_path,monkeypatch):
+    root,b=make_budget(tmp_path)
+    original_close=b.native.close
+    def close_then_report(handle):
+        original_close(handle)
+        raise c.ContractError("excluded close error after real closure")
+    with pytest.raises(RuntimeError,match="original failure") as observed:
+        with b.scope():
+            monkeypatch.setattr(b.native,"close",close_then_report)
+            raise RuntimeError("original failure")
+    assert "close also failed" in " ".join(observed.value.__notes__)
+    assert b.failure=="original failure"
+
+
+def test_adversarial_internal_path_alias_refuses_before_temporary_creation(tmp_path):
+    root,b=make_budget(tmp_path)
+    with pytest.raises(c.ContractError):
+        with b.scope():g._durable_write(root/"alias:stream",b"x")
+    assert not list(root.iterdir())
+
+
+def test_adversarial_caught_overlap_after_flush_cannot_publish_failed_transaction(tmp_path,monkeypatch):
+    from pipeline.learned_comparison.generation_storage_windows import WriteTransaction
+    root,b=make_budget(tmp_path)
+    original=WriteTransaction.flushed
+    def failed_but_caught(tx,file):
+        original(tx,file)
+        with pytest.raises(c.ContractError,match="overlapping"):
+            b.check()
+    monkeypatch.setattr(WriteTransaction,"flushed",failed_but_caught)
+    with pytest.raises(c.ContractError,match="failed"):
+        with b.scope():g._durable_write(root/"final",b"payload")
+    assert not (root/"final").exists()
+    assert any(p.read_bytes()==b"payload" for p in root.iterdir())

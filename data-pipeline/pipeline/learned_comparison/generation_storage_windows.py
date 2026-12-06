@@ -7,6 +7,7 @@ import hashlib
 import os
 from pathlib import Path
 import struct
+import sys
 import threading
 from time import monotonic
 
@@ -171,11 +172,18 @@ class GenerationBudget3:
         c.ensure(self.failure is None,'generation storage already failed: '+str(self.failure))
     def _fail(self,error):
         if self.failure is None: self.failure=str(error)
+    def _acquire(self):
+        self._healthy()
+        if not self._lock.acquire(False):
+            error=c.ContractError("overlapping generation reservation or audit refused")
+            self._fail(error)
+            raise error
     def _cap(self,extra=0):
         value=self.total+extra; self.high_water=max(self.high_water,value)
         c.ensure(value<=self.limit,'aggregate generation artifact disk budget exceeded')
         return value
     def _open(self,path,directory=False,*,borrowed=None,sha=None):
+        c.ensure(len(self.records)<100000,"generation custody object bound exceeded")
         h=borrowed if borrowed is not None else self.native.opened(path,directory)
         if borrowed is None: self.opened_count+=1
         try:
@@ -223,6 +231,11 @@ class GenerationBudget3:
         self.admitted=True
         self.check('admission')
     def _parent(self,path):
+        c.ensure(path.is_absolute() and ".." not in path.parts,"generation target path is not exact")
+        if path != self.frontier:
+            owner=next((r for r in self.roots if path.is_relative_to(r)),None)
+            c.ensure(owner is not None and path != owner,"generation write lies outside accounted roots")
+            phase._path_parts(path.relative_to(owner).as_posix())
         c.ensure(path==self.frontier or any(path.is_relative_to(r) for r in self.roots),'generation write lies outside accounted roots')
         c.ensure(path.parent in self.records and self.records[path.parent].directory or path==self.frontier,'generation target parent lacks custody')
         if path!=self.frontier: self._namespace(path.parent)
@@ -241,6 +254,12 @@ class GenerationBudget3:
         c.ensure((basic[0],basic[3])==(old[0],old[3]),'generation parent immutable metadata changed')
         self.records[parent].basic=basic; self.namespaces[parent]=actual
     def check(self,reason='explicit'):
+        self._acquire()
+        try:
+            return self._audit(reason)
+        finally:
+            self._lock.release()
+    def _audit(self,reason):
         self._healthy(); started=monotonic()
         try:
             c.ensure(self.admitted,'generation storage requires explicit scope admission')
@@ -267,14 +286,23 @@ class GenerationBudget3:
         except BaseException as error:
             self._fail(error); raise
         finally:
+            original=sys.exception()
+            close_errors=[]
             for row in list(self.records.values()):
                 if not row.borrowed:
-                    self.native.close(row.handle); self.closed_count+=1
+                    try:
+                        self.native.close(row.handle); self.closed_count+=1
+                    except BaseException as error:
+                        self._fail(error); close_errors.append(error)
             self.records.clear(); self.identities.clear(); self.namespaces.clear(); storage._ACTIVE.reset(token)
+            if original is not None:
+                for error in close_errors:
+                    original.add_note("generation custody close also failed: "+str(error))
+            elif close_errors:
+                raise close_errors[0]
     @contextmanager
     def transaction(self,path,size,*,expected_sha256,publication,overwrite=False):
-        acquired=self._lock.acquire(False)
-        c.ensure(acquired,'overlapping generation reservation refused')
+        self._acquire()
         tx=None
         try:
             self._healthy(); c.ensure(self.admitted,'generation storage requires explicit scope admission')
@@ -284,6 +312,7 @@ class GenerationBudget3:
             c.ensure(overwrite or target not in self.records,'generation target already owned')
             tx=WriteTransaction(self,target,size,expected_sha256,publication,overwrite)
             yield tx
+            self._healthy()
             c.ensure(tx.finished,'generation writer did not complete custody lifecycle')
             self.transactions+=1
         except BaseException as error:
@@ -311,7 +340,7 @@ class GenerationBudget3:
             self.native.close(h); self.closed_count+=1
     def remove(self,paths):
         self._healthy(); self.check('pre-cleanup')
-        acquired=self._lock.acquire(False); c.ensure(acquired,'overlapping generation reservation refused')
+        self._acquire()
         try:
             for path in paths:
                 path=Path(path); self._parent(path)
@@ -322,7 +351,7 @@ class GenerationBudget3:
         finally: self._lock.release()
     def remove_directory(self,path):
         self._healthy(); path=Path(path); self._parent(path)
-        acquired=self._lock.acquire(False); c.ensure(acquired,'overlapping generation reservation refused')
+        self._acquire()
         try:
             c.ensure(path in self.records and self.records[path].directory and not self.native.namespace(self.records[path].handle),'generation cleanup directory is not empty')
             row=self._drop(path); self._delete_owned(path,row)
@@ -331,12 +360,13 @@ class GenerationBudget3:
         finally: self._lock.release()
     @contextmanager
     def directory(self,target):
-        acquired=self._lock.acquire(False); c.ensure(acquired,'overlapping generation reservation refused')
+        self._acquire()
         tx=None
         try:
             self._healthy(); target=Path(target); self._parent(target)
             c.ensure(target not in self.records,'generation directory already owned')
             tx=DirectoryTransaction(self,target); yield tx
+            self._healthy()
             c.ensure(tx.finished,'generation directory lifecycle incomplete')
         except BaseException as error: self._fail(error); raise
         finally:
@@ -348,8 +378,10 @@ class WriteTransaction:
         self.b=b; self.target=target; self.size=size; self.sha=sha; self.publication=publication; self.overwrite=overwrite
         self.pending=None; self.identity=None; self.held=None; self.finished=False; self.flushed_ok=False
     def validate(self,target,raw,publication):
+        self.b._healthy()
         c.ensure(Path(target)==self.target and len(raw)==self.size and hashlib.sha256(raw).hexdigest()==self.sha and publication==self.publication,'generation writer transaction differs from intended payload')
     def created(self,path,file):
+        self.b._healthy()
         import msvcrt
         c.ensure(self.pending is None,'generation temporary already registered')
         path=Path(path); c.ensure(path.parent==self.target.parent and path not in self.b.records and path!=self.target,'generation temporary path not newly owned')
@@ -359,6 +391,7 @@ class WriteTransaction:
         self.pending=path; self.identity=row.identity
         self.b._refresh(path.parent,{path.name:self.identity})
     def flushed(self,file):
+        self.b._healthy()
         import msvcrt
         c.ensure(self.pending is not None,'generation writer lacks original creation receipt')
         h=msvcrt.get_osfhandle(file.fileno()); row=self.b.native.inspect(self.pending,h,False)
@@ -371,26 +404,32 @@ class WriteTransaction:
         self.b._refresh(self.pending.parent,{self.pending.name:self.identity})
         self.flushed_ok=True
     def reacquire_pending(self):
+        self.b._healthy()
         c.ensure(self.flushed_ok,'generation writer not verified before close'); self.b._reacquire(self)
     def before_move(self):
+        self.b._healthy()
         c.ensure(self.publication=='move' and self.held is not None,'generation move lacks pending custody')
         self.b._namespace(self.target.parent) if self.target.parent in self.b.namespaces else None
         self.close()
         if self.target in self.b.records: self.old=self.b._drop(self.target)
     def moved(self):
+        self.b._healthy()
         self._final(removed=(self.pending.name,))
     def linked(self):
+        self.b._healthy()
         c.ensure(self.publication=='link' and self.held is not None,'generation link lacks pending custody')
         row=self.b.native.inspect(self.pending,self.held.handle,False,sha=self.sha,links=2)
         target_id=self.b.native.ident(self.held.handle)
         c.ensure(row.identity==self.identity and target_id==self.identity,'generation linked physical identity differs')
         self.b._refresh(self.target.parent,{self.pending.name:self.identity,self.target.name:self.identity})
     def retire_link_temporary(self):
+        self.b._healthy()
         c.ensure(self.publication=='link' and self.held is not None,'generation link temporary lacks custody')
         row=self.held; self.close()  # No final no-DELETE hold is opened before retirement.
         self.b._delete_owned(self.pending,row,links=2)
         self._final(removed=(self.pending.name,))
     def _final(self,removed):
+        self.b._healthy()
         row=self.b._open(self.target,sha=self.sha)
         c.ensure(row.identity==self.identity and row.size==self.size,'generation published physical identity differs')
         self.b._refresh(self.target.parent,{self.target.name:self.identity},removed=removed)
@@ -403,6 +442,7 @@ class DirectoryTransaction:
     def __init__(self,b,target):
         self.b=b; self.target=target; self.pending=None; self.identity=None; self.handle=None; self.finished=False
     def created(self,pending):
+        self.b._healthy()
         c.ensure(self.pending is None,'generation directory temporary already registered')
         pending=Path(pending); c.ensure(pending.parent==self.target.parent and pending not in self.b.records,'generation pending directory path differs')
         self.pending=pending; self.handle=self.b.native.opened(pending,True); self.b.opened_count+=1
@@ -410,10 +450,12 @@ class DirectoryTransaction:
         c.ensure(not self.b.native.namespace(self.handle),'generation pending directory is not empty')
         self.identity=row.identity; self.b._refresh(pending.parent,{pending.name:self.identity})
     def before_move(self):
+        self.b._healthy()
         c.ensure(self.handle is not None,'generation directory original custody absent')
         c.ensure(self.b.native.ident(self.handle)==self.identity and not self.b.native.namespace(self.handle),'generation pending directory identity changed')
         self.b._namespace(self.target.parent); self.close()
     def moved(self):
+        self.b._healthy()
         row=self.b._open(self.target,True)
         c.ensure(row.identity==self.identity and not self.b.namespaces[self.target],'generation moved directory physical identity differs')
         self.b._refresh(self.target.parent,{self.target.name:self.identity},removed=(self.pending.name,)); self.finished=True
