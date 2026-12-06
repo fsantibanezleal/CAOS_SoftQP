@@ -1,0 +1,22 @@
+\section{Learning and held-out wire fields}\label{sec:learning-fields-appendix}
+
+The tables project all 32 schemas in the learning catalog using their
+actual nested paths. The path root is \path|$|, array items append
+\path|[]|, and named children append their exact schema key. Branches
+\path|oneOf|, \path|anyOf| and \path|allOf| are numbered from one.
+An \path|if| path challenges the matching rule and its \path|then|
+and \path|else| paths apply only to their respective conditions.
+For example, Table~\ref{tab:wire-learning-protocol} distinguishes
+the missing payload from the registered payload. A field marked
+required is required within its displayed branch rather than
+in every alternative. A forbidden additional-properties row
+refuses extra keys at that nesting level. Case units and semantics
+are defined in Section~\ref{sec:data} and Table~\ref{tab:notation}.
+The structural ranges here are literal schema restrictions. Role
+separation, source identity, admissible transforms and equality
+with the expected keysets require the additional semantic checks
+described with each exchange. The candidate receipt tables retain
+both wire formats so that a consumer cannot confuse the newer
+numeric reference with an observation in the first format.
+
+\input{generated/learning-wire-fields.tex}
