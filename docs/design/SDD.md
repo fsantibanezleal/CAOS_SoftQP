@@ -198,7 +198,7 @@ Protocol: paired generated problems and held-out seeds declared before final bak
 
 ## Deploy driver
 
-GitHub Pages is the leading static candidate because the reader replays committed case results and no user scenario needs a server. Selection is conditional on measured build size, route/deep-link behavior, browser memory and payload budgets. If client-side solving fails those budgets, ship replay only. Domain inventory/availability is not yet established; no custom domain is selected. CI runs inexpensive guards/builds; offline scientific matrix is a separately invoked reproducible gate, not run on every push. Deployment acceptance requires live URL checks for version, case/experiment routes, checksums and language/theme behavior.
+GitHub Pages is selected for the public static application because the reader replays committed case results or imports a locally executed native result. No secret-bearing endpoint, resident computation or server state requires a VPS. The product address is `https://softqp.fasl-work.com/`, with DNS `CNAME softqp -> fsantibanezleal.github.io`, matching Pages custom-domain configuration and root build base `/`. The measured build size, route/deep-link behavior, browser memory and payload budgets remain acceptance gates. A browser solver is not enabled without its own parity and resource admission. CI runs inexpensive guards/builds; the offline scientific matrix is a separately invoked reproducible gate, never run on every push. Deployment acceptance requires DNS/TLS/HTTPS and exact released-build checks for version, case/experiment routes, scientific byte hashes and real language/theme/user journeys.
 
 ## Risks and kill criteria
 
