@@ -120,6 +120,17 @@ def checked_command(command, cwd, environment, log, *, timeout=180):
     return time.monotonic() - started
 
 
+
+def used_libraries(text, *, import_library, held_paths):
+    """Separate the one declared derived import-library output from actual inputs."""
+    paths = {str(Path(p)).casefold() for p in
+             re.findall(r"([A-Za-z]:[\\/][^\r\n]*?\.lib)(?=[\s:)(]|$)", text, re.I)}
+    derived = str(Path(import_library)).casefold()
+    inputs = paths - {derived}
+    L.require(inputs and inputs <= set(held_paths), "linker searched an unexpected or unheld static library")
+    return inputs
+
+
 def build(product, output, scratch, *, compiler, sdk_root, sdk_version):
     """Build from literal committed source; never modify an existing artifact/profile."""
     L.abi_record()
@@ -168,6 +179,9 @@ def build(product, output, scratch, *, compiler, sdk_root, sdk_version):
                     "/DYNAMICBASE", "/NXCOMPAT", "/VERBOSE:LIB", "/IMPLIB:" + str(scratch / "census.lib")]
         command += ["/LIBPATH:" + str(p) for p in libraries]
         command += [str(libraries[-1] / "kernel32.lib")]
+        preheld_rows = sorted((dict(path=str(h.path), **h.record) for h in held.values()),
+                              key=lambda r: r["path"].casefold())
+        (scratch / "preheld-inputs.json").write_bytes(L.canonical(preheld_rows))
         build_seconds = checked_command(command, scratch, environment, scratch / "compiler.log")
         text = (scratch / "compiler.log").read_text(encoding="utf-8", errors="replace")
         dependency_file = scratch / "source-dependencies.json"
@@ -178,8 +192,7 @@ def build(product, output, scratch, *, compiler, sdk_root, sdk_version):
                          re.findall(r"([A-Za-z]:[\\/][^\r\n]*?\.[hH])\s*$", text, re.M)}
         L.require(actual_headers == shown_headers and actual_headers <= held.keys(),
                   "compiler included an unexpected or unheld input")
-        lib_paths = {str(Path(p)).casefold() for p in re.findall(r"([A-Za-z]:[\\/][^\r\n]*?\.lib)", text, re.I)}
-        L.require(lib_paths and lib_paths <= held.keys(), "linker searched an unexpected or unheld static library")
+        lib_paths = used_libraries(text, import_library=scratch / "census.lib", held_paths=held.keys())
         used = []
         for key in sorted(actual_headers | lib_paths):
             handle = held[key]
@@ -207,8 +220,7 @@ def build(product, output, scratch, *, compiler, sdk_root, sdk_version):
                        signature=compiler_signature), "linker": dict(path=str(linker),
                        **held[str(linker).casefold()].record, version=linker_signature["version"],
                        signature=linker_signature), "components": tool_rows,
-                       "preheld_inputs_sha256": L.digest(L.canonical(sorted(
-                           (dict(path=str(h.path), **h.record) for h in held.values()), key=lambda r: r["path"].casefold())))},
+                       "preheld_inputs_sha256": L.digest(L.canonical(preheld_rows))},
                    "command": {"argv": command, "environment": environment, "working_directory": str(scratch),
                                "build_seconds": build_seconds}, "dependencies": dependency_rows,
                    "output": dll.record, "abi": L.abi_record()}

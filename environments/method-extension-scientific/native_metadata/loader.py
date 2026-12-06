@@ -11,6 +11,7 @@ import ctypes as C
 from ctypes import wintypes as W
 from hashlib import sha256
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -151,7 +152,7 @@ class HeldFile:
         self.close()
 
 
-def pe_imports(path):
+def pe_imports(path, *, system_delays=False):
     """Read bounded x64 PE import names; resolve no path through environment search."""
     raw = Path(path).read_bytes()
     require(64 <= len(raw) <= 256 * 2**20 and raw[:2] == b"MZ", "invalid native PE")
@@ -161,7 +162,14 @@ def pe_imports(path):
     optional_size = struct.unpack_from("<H", raw, pe + 20)[0]
     optional = pe + 24
     require(machine == 0x8664 and struct.unpack_from("<H", raw, optional)[0] == 0x20b
-            and 120 <= optional_size <= len(raw) - optional and 0 < sections <= 96, "native PE is not bounded x64")
+            and 240 <= optional_size <= len(raw) - optional and 0 < sections <= 96, "native PE is not bounded x64")
+    require(struct.unpack_from("<I", raw, optional + 108)[0] >= 14,
+            "native PE data directory table is truncated")
+    # The leaf itself has no delay-load contract. Microsoft System32 modules
+    # contain latent optional feature imports; enumerating the actual ordinary
+    # import closure must not load unrelated OS features merely to inspect them.
+    require(system_delays or struct.unpack_from("<II", raw, optional + 112 + 13 * 8) == (0, 0),
+            "native delay imports require a separately admitted resolution contract")
     table = optional + optional_size
     require(table + 40 * sections <= len(raw), "native PE section table overflow")
     section_rows = [struct.unpack_from("<IIII", raw, table + 40 * n + 8) for n in range(sections)]
@@ -199,16 +207,16 @@ def pe_imports(path):
 def system_dependency_paths(path):
     """Resolve the exact PE import closure through Windows' System32/API-set loader."""
     api, system = windows(), (Path(os.environ["SystemRoot"]) / "System32").resolve(strict=True)
-    pending, visited, output, handles = [Path(path)], set(), {}, []
+    pending, visited, output, handles = [(Path(path), False)], set(), {}, []
     try:
         while pending:
-            current = pending.pop()
+            current, is_system = pending.pop()
             key = str(current).casefold()
             if key in visited:
                 continue
             visited.add(key)
             require(len(visited) <= 256, "native dependency closure exceeds bound")
-            for name in pe_imports(current):
+            for name in pe_imports(current, system_delays=is_system):
                 module = api.LoadLibraryExW(name, None, 0x800)
                 require(module, "System32 native dependency unavailable")
                 handles.append(module)
@@ -220,7 +228,7 @@ def system_dependency_paths(path):
                 if name in output:
                     require(output[name] == resolved, "native dependency resolution changed")
                 output[name] = resolved
-                pending.append(resolved)
+                pending.append((resolved, True))
         return output
     finally:
         for module in reversed(handles):
@@ -247,6 +255,94 @@ def validate_record(record):
             "native recipe path differs")
 
 
+
+def hex_value(value, digits):
+    return type(value) is str and len(value) == digits and all(c in "0123456789abcdef" for c in value)
+
+
+def file_record(value, extra, message):
+    exact_fields(value, {"path", "bytes", "sha256", *extra}, message)
+    require(type(value["path"]) is str and value["path"] and type(value["bytes"]) is int
+            and 0 < value["bytes"] <= 2**32 and hex_value(value["sha256"], 64), message)
+
+
+def microsoft_signature(value):
+    exact_fields(value, {"status", "publisher", "thumbprint", "version"}, "native signature fields differ")
+    require(value["status"] == "Valid" and type(value["publisher"]) is str and "Microsoft" in value["publisher"]
+            and type(value["thumbprint"]) is str and value["thumbprint"]
+            and type(value["version"]) is str and value["version"], "native signature classification differs")
+
+
+def validate_receipt(receipt, record):
+    exact_fields(receipt, {"schema", "source_head", "inputs", "toolchain", "command", "dependencies", "output", "abi"},
+                 "native build receipt fields differ")
+    require(receipt["schema"] == "softqp.generation-native-build/1"
+            and receipt["source_head"] == record["source_head"] and receipt["abi"] == abi_record()
+            and receipt["output"] == record["members"]["census.dll"], "native receipt binding differs")
+    inputs = receipt["inputs"]
+    require(type(inputs) is list and 4 <= len(inputs) <= 30000, "native input inventory shape differs")
+    prefix = "environments/method-extension-scientific/native_metadata/"
+    expected_source = {prefix + name for name in ("scan.c", "scan.h", "build.py", "loader.py")}
+    source, names = {}, []
+    for row in inputs:
+        require(type(row) is dict and type(row.get("path")) is str, "native input row malformed")
+        names.append(row["path"].casefold())
+        if row["path"] in expected_source:
+            file_record(row, {"blob"}, "native source input fields differ")
+            require(hex_value(row["blob"], 40), "native source blob differs")
+            source[row["path"]] = row
+        else:
+            file_record(row, {"kind"}, "native SDK/library input fields differ")
+            require(row["kind"] in ("header", "static-library") and Path(row["path"]).is_absolute(),
+                    "native external input classification differs")
+    require(names == sorted(names) and len(names) == len(set(names)) and set(source) == expected_source,
+            "native input ordering or committed source alphabet differs")
+    require(source[prefix + "build.py"] == record["recipe"]
+            and source[prefix + "loader.py"]["sha256"] == digest(_MODULE_BYTES),
+            "native loaded recipe/consumer source differs")
+    toolchain = receipt["toolchain"]
+    exact_fields(toolchain, {"architecture", "compiler", "linker", "components", "preheld_inputs_sha256"},
+                 "native toolchain fields differ")
+    require(toolchain["architecture"] == "x64" and hex_value(toolchain["preheld_inputs_sha256"], 64),
+            "native toolchain architecture or inventory digest differs")
+    for kind, filename in (("compiler", "cl.exe"), ("linker", "link.exe")):
+        row = toolchain[kind]
+        file_record(row, {"version", "signature"}, "native tool identity fields differ")
+        require(Path(row["path"]).is_absolute() and Path(row["path"]).name.casefold() == filename
+                and type(row["version"]) is str and row["version"], "native tool path/version differs")
+        microsoft_signature(row["signature"])
+        require(row["version"] == row["signature"]["version"], "native tool version receipt differs")
+    compiler = Path(toolchain["compiler"]["path"])
+    require(Path(toolchain["linker"]["path"]).parent == compiler.parent, "native linker/compiler roots differ")
+    components = toolchain["components"]
+    require(type(components) is list and 2 <= len(components) <= 30000, "native tool components malformed")
+    component_names = []
+    for row in components:
+        file_record(row, set(), "native tool component fields differ")
+        path = Path(row["path"])
+        require(path.is_absolute() and path.is_relative_to(compiler.parent), "native tool component escaped root")
+        component_names.append(str(path).casefold())
+    require(component_names == sorted(component_names) and len(component_names) == len(set(component_names)),
+            "native tool component ordering differs")
+    for kind in ("compiler", "linker"):
+        row = toolchain[kind]
+        require({k: row[k] for k in ("path", "bytes", "sha256")} in components,
+                "native compiler/linker component is unbound")
+    command = receipt["command"]
+    exact_fields(command, {"argv", "environment", "working_directory", "build_seconds"}, "native command fields differ")
+    require(type(command["argv"]) is list and 1 <= len(command["argv"]) <= 128
+            and all(type(a) is str and 0 < len(a) <= 32768 for a in command["argv"])
+            and command["argv"][0] == str(compiler), "native literal command invalid")
+    env = command["environment"]
+    exact_fields(env, {"SystemRoot", "WINDIR", "PATH", "TEMP", "TMP", "VSLANG"}, "native environment fields differ")
+    require(all(type(v) is str and v for v in env.values()) and env["SystemRoot"] == env["WINDIR"]
+            and env["VSLANG"] == "1033" and env["TEMP"] == env["TMP"] == command["working_directory"]
+            and env["PATH"] == os.pathsep.join(map(str, (compiler.parent, Path(env["SystemRoot"]) / "System32")))
+            and type(command["build_seconds"]) in (int, float) and math.isfinite(command["build_seconds"])
+            and command["build_seconds"] >= 0, "native environment or measured build duration differs")
+
+
+
 class Binding:
     """An admitted two-file subtree; capability lifetime ends synchronously on close."""
     def __init__(self, profile, record, *, expected_record_sha256):
@@ -270,12 +366,7 @@ class Binding:
             raw = (root / "build-receipt.json").read_bytes()
             receipt = json.loads(raw)
             require(canonical(receipt) == raw, "native build receipt is noncanonical")
-            exact_fields(receipt, {"schema", "source_head", "inputs", "toolchain", "command", "dependencies", "output", "abi"},
-                         "native build receipt fields differ")
-            require(receipt["schema"] == "softqp.generation-native-build/1"
-                    and receipt["source_head"] == record["source_head"] and receipt["abi"] == abi_record()
-                    and receipt["output"] == record["members"]["census.dll"], "native receipt binding differs")
-            require(record["recipe"] in receipt["inputs"], "native build recipe is unbound")
+            validate_receipt(receipt, record)
             dependencies = system_dependency_paths(root / "census.dll")
             require(type(receipt["dependencies"]) is list
                     and [r["name"] for r in receipt["dependencies"]] == sorted(dependencies), "native dependency set differs")
@@ -283,6 +374,7 @@ class Binding:
             dependency_files = {}
             for row in receipt["dependencies"]:
                 exact_fields(row, {"name", "class", "path", "bytes", "sha256", "signature"}, "native dependency fields differ")
+                microsoft_signature(row["signature"])
                 require(row["class"] == "windows-system32" and Path(row["path"]) == dependencies[row["name"]],
                         "native dependency mapped identity differs")
                 key = str(Path(row["path"])).casefold()

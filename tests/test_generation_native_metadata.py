@@ -101,11 +101,14 @@ def test_adversarial_actual_native_matches_complete_python_observations(census, 
 
 
 def test_adversarial_directory_eof_and_links_keep_original_reference_semantics(census, actual_tree):
-    _, _, rows, namespaces, _ = actual_tree
-    altered = copy.copy(rows[0])
-    # These fields are not a new link=1 or Held.size-based directory invariant.
-    altered.size = 123
-    assert census.query([altered, *rows[1:]], namespaces)["objects"] == 3
+    from pipeline.learned_comparison.generation_storage_windows import Standard
+    native, _, rows, namespaces, _ = actual_tree
+    actual = native.query(rows[0].handle, 1, Standard())
+    # The reference records directory charged size as zero, rather than storing
+    # Standard EOF or imposing a newly invented directory link=1 invariant.
+    assert rows[0].size == 0 and actual.directory and not actual.pending
+    assert 0 <= actual.eof <= 8 * 2**30
+    assert census.query(rows, namespaces)["objects"] == 3
 
 
 @pytest.mark.parametrize("entry_capacity,name_capacity", [(0, 4096), (20, 0)])
@@ -221,3 +224,48 @@ def test_adversarial_pe_parser_rejects_unbounded_or_non_pe_data(loader, tmp_path
         path.write_bytes(raw)
         with pytest.raises(ValueError):
             loader.pe_imports(path)
+
+
+def test_adversarial_import_library_output_is_not_a_preheld_static_input(tmp_path):
+    spec = importlib.util.spec_from_file_location("native_build_parser_test", LEAF / "build.py")
+    producer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(producer)
+    library = Path("C:/explicit-sdk/kernel32.lib")
+    generated = tmp_path / "census.lib"
+    text = "Searching " + str(library) + ":\nCreating library " + str(generated) + " and object census.exp\n"
+    known = {str(library).casefold()}
+    assert producer.used_libraries(text, import_library=generated, held_paths=known) == known
+    with pytest.raises(ValueError, match="unheld static"):
+        producer.used_libraries(text + "Searching C:/foreign/injected.lib:\n",
+                                import_library=generated, held_paths=known)
+    with pytest.raises(ValueError, match="unheld static"):
+        producer.used_libraries(text + "Searching C:/foreign/kernel32.lib.surprise.lib:\n",
+                                import_library=generated, held_paths=known)
+
+
+@pytest.mark.parametrize("mutation", ["source", "tool", "environment", "unknown-input"])
+def test_adversarial_nested_receipt_configuration_is_strict(loader, result, mutation):
+    path = Path(result["output"]) / "build-receipt.json"
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    if mutation == "source":
+        receipt["inputs"][0]["extra"] = True
+    elif mutation == "tool":
+        receipt["toolchain"]["compiler"]["signature"]["status"] = "UnknownError"
+    elif mutation == "environment":
+        receipt["command"]["environment"]["CL"] = "/fake"
+    else:
+        receipt["inputs"].append({"path": "foreign", "bytes": 1, "sha256": "0" * 64})
+    with pytest.raises(ValueError):
+        loader.validate_receipt(receipt, result["record"])
+
+
+def test_adversarial_leaf_delay_imports_are_not_silently_treated_as_system_metadata(loader, result, tmp_path):
+    raw = bytearray((Path(result["output"]) / "census.dll").read_bytes())
+    pe = struct.unpack_from("<I", raw, 60)[0]
+    # A leaf with a nonempty delay table has no approved loading contract, even
+    # though Microsoft OS modules may expose latent optional feature metadata.
+    struct.pack_into("<II", raw, pe + 24 + 112 + 13 * 8, 1, 32)
+    path = tmp_path / "unsupported-delayed-leaf.dll"
+    path.write_bytes(raw)
+    with pytest.raises(ValueError, match="delay imports"):
+        loader.pe_imports(path)
