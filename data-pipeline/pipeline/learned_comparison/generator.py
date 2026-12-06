@@ -694,7 +694,8 @@ def _run_invocation(invocation,slot,ordinal):
     entered=False; token=None
     variable=_CURRENT_FIXTURE if state.fixture else _CURRENT_SOURCE
     try:
-        c.ensure(state.slot==slot and state.ordinal==ordinal,"source invocation slot or ordinal differs")
+        c.ensure(type(slot) is SourceSlot and type(ordinal) is int and state.slot==slot
+                 and state.ordinal==ordinal,"source invocation slot or ordinal differs")
         c.ensure(_CURRENT_FIXTURE.get() is None and _CURRENT_SOURCE.get() is None,
                  "nested source invocation refused")
         _check_invocation(invocation,"enter")

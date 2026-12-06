@@ -48,3 +48,8 @@ Implement the independently reviewed original-R4 accepted-state hierarchy with t
 | Task | Depends on | Requirements | Work | Gate |
 |---|---|---|---|---|
 | GS2 | GS1 actual admitted scope | LC-043; LC-014, LC-015, LC-021, LC-025, LC-037 remain unchanged | Implement bounded generation/admission-local pure reuse with original fallback and detached results; independently review code and retain original full-source failures. | `tests/test_generation_validation_cache.py`; original contracts/stream/storage regressions; independent review. Native/profile/permit work and actual whole-source capacity remain separate pending gates. |
+
+
+| Task | Depends on | Requirements | Work | Gate |
+|---|---|---|---|---|
+| GS3 | GS1; GS2 | LC-044; unchanged LC-041/042/043 and fresh semantic SHA gates | Bind the real guardian/I1 invocation, explicit actual return and one spent attempt; retain independent writing and accepted-state barriers. | `tests/test_generation_invocation.py`; generation authority/storage/supervisor regressions; independent actual code review. True I1/native-profile/full-capacity gates remain separate. |

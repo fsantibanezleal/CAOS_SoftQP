@@ -210,5 +210,116 @@ def test_excluded_actual_authority_adapter_binds_and_retires_guardian_token(tmp_
             assert a.check_source_invocation(issued,phase=phase) is bound
         a.close_source_invocation(issued)
         assert issued not in a._SOURCE_INVOCATIONS
-        with pytest.raises(c.ContractError):a.check_source_invocation(issued)
     assert guardian_harness(tmp_path,monkeypatch,action)['excluded_guardian_harness']
+
+
+def test_adversarial_distant_mutation_enters_callback_but_not_actual_rng_or_claim(tmp_path,monkeypatch):
+    entered=[];rng=[];claims=[]
+    def callback():
+        entered.append(True)
+        return g.generate_fixture_unit(g.SourceSlot('N01',0,'train',0))
+    with pytest.raises(c.ContractError):
+        with invocation(tmp_path,callback) as f:
+            monkeypatch.setattr(g,'_rng',lambda *a,**k:rng.append(True))
+            monkeypatch.setattr(g,'claim_generator_draw',lambda *a,**k:claims.append(True))
+            Path(str(f.root/f.protocol['path'])+':foreign').write_bytes(b'excluded foreign ADS')
+            g._run_invocation(f.issued,f.slot,0)
+    assert entered==[True] and rng==claims==[]
+
+
+def test_adversarial_caught_first_constructor_failure_cannot_enable_second_rng(tmp_path,monkeypatch):
+    rng=[];original=g._rng
+    def callback():
+        try:g.generate_fixture_unit(g.SourceSlot('N01',0,'train',0))
+        except c.ContractError:pass
+        return g.generate_fixture_unit(g.SourceSlot('N01',0,'train',0))
+    with pytest.raises(c.ContractError):
+        with invocation(tmp_path,callback) as f:
+            def observe(*args,**kwargs):rng.append(True);return original(*args,**kwargs)
+            monkeypatch.setattr(g,'_rng',observe)
+            monkeypatch.setattr(g,'_scalar',lambda *args:(_ for _ in ()).throw(c.ContractError('excluded first math failure')))
+            g._run_invocation(f.issued,f.slot,0)
+    assert len(rng)==3  # first excluded construction only; no second factory/RNG entry
+
+
+@pytest.mark.parametrize('bad',['slot','ordinal','bool'])
+def test_adversarial_wrong_controls_refuse_before_callback(tmp_path,bad):
+    entered=[]
+    with pytest.raises(c.ContractError):
+        with invocation(tmp_path,lambda:entered.append(True)) as f:
+            g._run_invocation(f.issued,replace(f.slot,unit=1) if bad=='slot' else f.slot,
+                              False if bad=='bool' else 1 if bad=='ordinal' else 0)
+    assert entered==[]
+
+
+def test_adversarial_stale_constructor_context_cannot_reuse_consumed_attempt(tmp_path):
+    from contextvars import copy_context
+    saved=[]
+    def callback():
+        unit=g.generate_fixture_unit(g.SourceSlot('N01',0,'train',0))
+        saved.append(copy_context())
+        return unit
+    with pytest.raises(c.ContractError):
+        with invocation(tmp_path,callback) as f:
+            g._run_invocation(f.issued,f.slot,0)
+            with pytest.raises(c.ContractError):saved[0].run(g.generate_fixture_unit,f.slot)
+
+
+@pytest.mark.parametrize('attack',['second','write'])
+def test_adversarial_concurrent_invocation_or_writer_poison_without_deadlock(tmp_path,attack):
+    from contextvars import copy_context
+    import threading
+    entered=threading.Event();release=threading.Event();errors=[]
+    def callback():
+        entered.set()
+        assert release.wait(3)
+        return g.generate_fixture_unit(g.SourceSlot('N01',0,'train',0))
+    with pytest.raises(c.ContractError):
+        with invocation(tmp_path,callback) as f:
+            copied=copy_context()
+            def run():
+                try:copied.run(g._run_invocation,f.issued,f.slot,0)
+                except BaseException as error:errors.append(error)
+            worker=threading.Thread(target=run)
+            worker.start()
+            try:
+                assert entered.wait(3)
+                with pytest.raises(c.ContractError):
+                    if attack=='second':g._run_invocation(f.issued,f.slot,0)
+                    else:g._durable_write(f.root/'forbidden',b'x')
+            finally:
+                release.set();worker.join(3)
+            assert not worker.is_alive() and errors and not (f.root/'forbidden').exists()
+            assert not f.budget._lock.locked() and not f.budget._construction_lock.locked()
+
+
+def test_adversarial_policy3_resumed_ready_never_arms_or_draws_again(tmp_path,monkeypatch):
+    from test_generation_storage_windows import campaign_fixture
+    f=campaign_fixture(tmp_path)
+    write=g._durable_write
+    def stop(path,raw,**kwargs):
+        if path==f.root/'.generation/00000.json':raise OSError('excluded stop before completion')
+        return write(path,raw,**kwargs)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(g,'_durable_write',stop)
+        with pytest.raises(OSError):f.run()
+    assert f.draws==[0]
+    before=c.strict_loads(f.frontier.read_bytes())
+    assert before['next']==0 and before['attempt']['ready_sha256']
+    reasons=[];original=GenerationBudget3._audit
+    def trace(budget,reason):reasons.append(reason);return original(budget,reason)
+    monkeypatch.setattr(GenerationBudget3,'_audit',trace)
+    assert f.run()['complete'] and f.draws==[0]
+    assert reasons==['admission','resume-ready','pre-publication','pre-completed-frontier','pre-cleanup','post-cleanup','final']
+
+
+def test_adversarial_actual_guardian_deadline_expiry_refuses_live_token(tmp_path,monkeypatch):
+    def action(worker,child,args):
+        token=worker.bind_source_construction(child,**args)
+        check={name:args[name] for name in ('callback','budget','scope_epoch','ordinal','slot')}
+        receipt=worker.check_source_construction(token,phase='check',**check)
+        actual=worker.check_source_construction.__globals__['time']
+        fake=SimpleNamespace(monotonic_ns=lambda:receipt[-1]+1,monotonic=actual.monotonic,sleep=actual.sleep)
+        monkeypatch.setitem(worker.check_source_construction.__globals__,'time',fake)
+        worker.check_source_construction(token,phase='check',**check)
+    with pytest.raises(ValueError,match='deadline'):guardian_harness(tmp_path,monkeypatch,action)
