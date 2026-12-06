@@ -272,3 +272,44 @@ def test_adversarial_caught_overlap_after_flush_cannot_publish_failed_transactio
         with b.scope():g._durable_write(root/"final",b"payload")
     assert not (root/"final").exists()
     assert any(p.read_bytes()==b"payload" for p in root.iterdir())
+
+def test_adversarial_caught_payload_hook_error_cannot_publish_or_succeed(tmp_path):
+    from pipeline.learned_comparison import generation_budget as storage
+    root,b=make_budget(tmp_path);raw=b'original-intended'
+    with pytest.raises(c.ContractError,match='failed'):
+        with b.scope():
+            with storage.writing(root/'final',len(raw),expected_sha256=c.digest(raw)) as tx:
+                with pytest.raises(c.ContractError,match='differs'):
+                    tx.validate(root/'final',b'wrong','move')
+                g._durable_write_bytes(root/'final',raw,transaction=tx)
+    assert not (root/'final').exists() and b.failure is not None
+    assert not b._lock.locked()
+
+def test_adversarial_completed_scope_cannot_certify_new_foreign_state(tmp_path):
+    root,b=make_budget(tmp_path)
+    with b.scope():g._durable_write(root/'original',b'abc')
+    (root/'late-foreign').write_bytes(b'unaccounted')
+    with pytest.raises(c.ContractError,match='live|closed'):
+        b.check('after-scope')
+    assert (root/'late-foreign').read_bytes()==b'unaccounted'
+
+def test_adversarial_transaction_close_preserves_primary_and_releases_lock(tmp_path,monkeypatch):
+    import tempfile
+    from pipeline.learned_comparison import generation_budget as storage
+    root,b=make_budget(tmp_path);payload=b'known';observed=None
+    try:
+        with b.scope():
+            with storage.writing(root/'final',len(payload),expected_sha256=c.digest(payload)) as tx:
+                with tempfile.NamedTemporaryFile(dir=root,prefix='.pending-',delete=False) as file:
+                    tx.created(Path(file.name),file);file.write(payload);file.flush();os.fsync(file.fileno());tx.flushed(file)
+                tx.reacquire_pending();pending=tx.held.handle;original=b.native.close
+                def secondary(handle):
+                    original(handle)
+                    if handle==pending:raise c.ContractError('secondary close failure after actual closure')
+                monkeypatch.setattr(b.native,'close',secondary)
+                raise RuntimeError('original primary failure')
+    except BaseException as error:observed=error
+    assert type(observed) is RuntimeError and str(observed)=='original primary failure'
+    assert not b._lock.locked()
+    assert b.failure=='original primary failure'
+    assert 'close' in ' '.join(getattr(observed,'__notes__',()))

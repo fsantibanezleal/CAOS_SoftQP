@@ -863,6 +863,8 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
     budget = storage.active()
     frontier = budget is not None and path == budget.frontier
     pending_path = budget.pending_frontier if frontier else None
+    if getattr(budget, "policy_version", None) == 3:
+        budget._require_tx(transaction)
     if transaction is not None:
         transaction.validate(path, raw, "move")
     handle_context = pending_path.open("x+b") if frontier else tempfile.NamedTemporaryFile(

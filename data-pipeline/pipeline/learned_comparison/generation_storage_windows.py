@@ -1,6 +1,7 @@
 """Policy3 Windows custody and reservations; no kernel-quota claim is made."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import wraps
 import ctypes as C
 from ctypes import wintypes as W
 import hashlib
@@ -167,13 +168,26 @@ class GenerationBudget3:
             c.ensure(not any(self.frontier.is_relative_to(p) for p in self.roots),'generation frontier must be independently held')
         self.limit=limit; self.high_water=0; self.total=0; self.census_count=0; self.census_seconds=0.0
         self.opened_count=0; self.closed_count=0; self.failure=None; self.admitted=False
+        self._scope_live=False; self._scope_closed=False; self._current_tx=None; self._orphaned_holds=[]
         self.records={}; self.identities=set(); self.namespaces={}; self._lock=threading.Lock(); self.native=Native(); self.transactions=0
     def _healthy(self):
         c.ensure(self.failure is None,'generation storage already failed: '+str(self.failure))
     def _fail(self,error):
         if self.failure is None: self.failure=str(error)
+    def _require_live(self):
+        from . import generation_budget as storage
+        c.ensure(self._scope_live and not self._scope_closed and self.admitted and storage.active() is self,
+                 "generation storage requires live scope custody; closed inventory is historical only")
+    def _require_tx(self,tx):
+        try:
+            self._healthy(); self._require_live()
+            c.ensure(type(tx) in (WriteTransaction,DirectoryTransaction) and tx.b is self
+                     and self._current_tx is tx and self._lock.locked() and not tx.finished,
+                     "scientific writer requires its current original transaction")
+        except BaseException as error:
+            self._fail(error); raise
     def _acquire(self):
-        self._healthy()
+        self._healthy(); self._require_live()
         if not self._lock.acquire(False):
             error=c.ContractError("overlapping generation reservation or audit refused")
             self._fail(error)
@@ -278,7 +292,9 @@ class GenerationBudget3:
     def scope(self,*,leases=(),scientific=False):
         from . import generation_budget as storage
         c.ensure(storage.active() is None,'nested generation budget refused')
-        self._healthy(); token=storage._ACTIVE.set(self)
+        self._healthy()
+        c.ensure(not self._scope_closed,"generation budget scope custody is already closed")
+        token=storage._ACTIVE.set(self); self._scope_live=True
         try:
             self._admit(tuple(leases),scientific)
             yield self
@@ -288,13 +304,17 @@ class GenerationBudget3:
         finally:
             original=sys.exception()
             close_errors=[]
-            for row in list(self.records.values()):
-                if not row.borrowed:
+            seen=set()
+            for row in [*self.records.values(),*self._orphaned_holds]:
+                if not row.borrowed and row.handle not in seen:
+                    seen.add(row.handle)
                     try:
+                        c.ensure(self.native.ident(row.handle)==row.identity,"generation closing handle identity changed")
                         self.native.close(row.handle); self.closed_count+=1
                     except BaseException as error:
                         self._fail(error); close_errors.append(error)
-            self.records.clear(); self.identities.clear(); self.namespaces.clear(); storage._ACTIVE.reset(token)
+            self.records.clear(); self.identities.clear(); self.namespaces.clear(); self._orphaned_holds.clear()
+            self._scope_live=False; self._scope_closed=True; storage._ACTIVE.reset(token)
             if original is not None:
                 for error in close_errors:
                     original.add_note("generation custody close also failed: "+str(error))
@@ -311,6 +331,7 @@ class GenerationBudget3:
             target=Path(path); self._parent(target); self._cap(size)
             c.ensure(overwrite or target not in self.records,'generation target already owned')
             tx=WriteTransaction(self,target,size,expected_sha256,publication,overwrite)
+            self._current_tx=tx
             yield tx
             self._healthy()
             c.ensure(tx.finished,'generation writer did not complete custody lifecycle')
@@ -318,8 +339,28 @@ class GenerationBudget3:
         except BaseException as error:
             self._fail(error); raise
         finally:
-            if tx is not None: tx.close()
+            self._finish_transaction(tx)
+    def _finish_transaction(self,tx):
+        original=sys.exception(); close_error=None
+        try:
+            if tx is not None:
+                try:
+                    tx.close()
+                except BaseException as error:
+                    self._fail(error); close_error=error
+                    row=getattr(tx,"held",None)
+                    if row is None and isinstance(tx,DirectoryTransaction) and tx.handle is not None:
+                        row=Held(tx.pending,tx.handle,True,tx.identity,0,(),None)
+                    if row is not None: self._orphaned_holds.append(row)
+        finally:
+            self._current_tx=None
             self._lock.release()
+        if close_error is not None:
+            if original is not None:
+                original.add_note("generation transaction close also failed: "+str(close_error))
+            else:
+                raise close_error
+
     def _reacquire(self,tx):
         h=self.native.opened(tx.pending,False); self.opened_count+=1
         try:
@@ -365,21 +406,34 @@ class GenerationBudget3:
         try:
             self._healthy(); target=Path(target); self._parent(target)
             c.ensure(target not in self.records,'generation directory already owned')
-            tx=DirectoryTransaction(self,target); yield tx
+            tx=DirectoryTransaction(self,target); self._current_tx=tx; yield tx
             self._healthy()
             c.ensure(tx.finished,'generation directory lifecycle incomplete')
         except BaseException as error: self._fail(error); raise
         finally:
-            if tx is not None: tx.close()
-            self._lock.release()
+            self._finish_transaction(tx)
+
+def _guarded_hook(method):
+    @wraps(method)
+    def guarded(self,*args,**kwargs):
+        try:
+            self.b._require_tx(self)
+            return method(self,*args,**kwargs)
+        except BaseException as error:
+            self.b._fail(error)
+            raise
+    return guarded
+
 
 class WriteTransaction:
     def __init__(self,b,target,size,sha,publication,overwrite):
         self.b=b; self.target=target; self.size=size; self.sha=sha; self.publication=publication; self.overwrite=overwrite
         self.pending=None; self.identity=None; self.held=None; self.finished=False; self.flushed_ok=False
+    @_guarded_hook
     def validate(self,target,raw,publication):
         self.b._healthy()
         c.ensure(Path(target)==self.target and len(raw)==self.size and hashlib.sha256(raw).hexdigest()==self.sha and publication==self.publication,'generation writer transaction differs from intended payload')
+    @_guarded_hook
     def created(self,path,file):
         self.b._healthy()
         import msvcrt
@@ -390,6 +444,7 @@ class WriteTransaction:
         c.ensure(row.size==0,'generation creation hook ran after first byte')
         self.pending=path; self.identity=row.identity
         self.b._refresh(path.parent,{path.name:self.identity})
+    @_guarded_hook
     def flushed(self,file):
         self.b._healthy()
         import msvcrt
@@ -403,18 +458,22 @@ class WriteTransaction:
         c.ensure(digest.hexdigest()==self.sha,'generation original writer intended SHA differs')
         self.b._refresh(self.pending.parent,{self.pending.name:self.identity})
         self.flushed_ok=True
+    @_guarded_hook
     def reacquire_pending(self):
         self.b._healthy()
         c.ensure(self.flushed_ok,'generation writer not verified before close'); self.b._reacquire(self)
+    @_guarded_hook
     def before_move(self):
         self.b._healthy()
         c.ensure(self.publication=='move' and self.held is not None,'generation move lacks pending custody')
         self.b._namespace(self.target.parent) if self.target.parent in self.b.namespaces else None
         self.close()
         if self.target in self.b.records: self.old=self.b._drop(self.target)
+    @_guarded_hook
     def moved(self):
         self.b._healthy()
         self._final(removed=(self.pending.name,))
+    @_guarded_hook
     def linked(self):
         self.b._healthy()
         c.ensure(self.publication=='link' and self.held is not None,'generation link lacks pending custody')
@@ -422,12 +481,14 @@ class WriteTransaction:
         target_id=self.b.native.ident(self.held.handle)
         c.ensure(row.identity==self.identity and target_id==self.identity,'generation linked physical identity differs')
         self.b._refresh(self.target.parent,{self.pending.name:self.identity,self.target.name:self.identity})
+    @_guarded_hook
     def retire_link_temporary(self):
         self.b._healthy()
         c.ensure(self.publication=='link' and self.held is not None,'generation link temporary lacks custody')
         row=self.held; self.close()  # No final no-DELETE hold is opened before retirement.
         self.b._delete_owned(self.pending,row,links=2)
         self._final(removed=(self.pending.name,))
+    @_guarded_hook
     def _final(self,removed):
         self.b._healthy()
         row=self.b._open(self.target,sha=self.sha)
@@ -436,11 +497,13 @@ class WriteTransaction:
         self.b._cap(); self.finished=True
     def close(self):
         if self.held is not None:
+            c.ensure(self.b.native.ident(self.held.handle)==self.held.identity,"generation closing pending identity changed")
             self.b.native.close(self.held.handle); self.b.closed_count+=1; self.held=None
 
 class DirectoryTransaction:
     def __init__(self,b,target):
         self.b=b; self.target=target; self.pending=None; self.identity=None; self.handle=None; self.finished=False
+    @_guarded_hook
     def created(self,pending):
         self.b._healthy()
         c.ensure(self.pending is None,'generation directory temporary already registered')
@@ -449,11 +512,13 @@ class DirectoryTransaction:
         row=self.b.native.inspect(pending,self.handle,True)
         c.ensure(not self.b.native.namespace(self.handle),'generation pending directory is not empty')
         self.identity=row.identity; self.b._refresh(pending.parent,{pending.name:self.identity})
+    @_guarded_hook
     def before_move(self):
         self.b._healthy()
         c.ensure(self.handle is not None,'generation directory original custody absent')
         c.ensure(self.b.native.ident(self.handle)==self.identity and not self.b.native.namespace(self.handle),'generation pending directory identity changed')
         self.b._namespace(self.target.parent); self.close()
+    @_guarded_hook
     def moved(self):
         self.b._healthy()
         row=self.b._open(self.target,True)
@@ -461,4 +526,5 @@ class DirectoryTransaction:
         self.b._refresh(self.target.parent,{self.target.name:self.identity},removed=(self.pending.name,)); self.finished=True
     def close(self):
         if self.handle is not None:
+            c.ensure(self.b.native.ident(self.handle)==self.identity,"generation closing directory identity changed")
             self.b.native.close(self.handle); self.b.closed_count+=1; self.handle=None

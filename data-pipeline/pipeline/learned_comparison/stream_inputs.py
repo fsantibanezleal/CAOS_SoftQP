@@ -823,7 +823,7 @@ def write_stream_artifact(document, relative, context, *, _storage_transaction=N
             from . import generation_budget as storage
             budget = storage.active()
             if getattr(budget, "policy_version", None) == 3:
-                c.ensure(_storage_transaction is not None, "scientific stream writer requires original transaction")
+                budget._require_tx(_storage_transaction)
                 _storage_transaction.validate(target, raw, "link")
             try:
                 with tempfile.NamedTemporaryFile(dir=parent, prefix=".stream-", delete=False) as handle:
