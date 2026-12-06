@@ -198,7 +198,7 @@ def campaign_bounds(args, launch):
     raw, governance = launch
     request, policy = json.loads(raw), json.loads(governance)
     require(request["schema"] == "softqp.r4.generate-campaign-request/1" and
-            policy["schema"] == "softqp.r4.generate-campaign-policy/2", "invalid fixed campaign request")
+            policy["schema"] == "softqp.r4.generate-campaign-policy/3", "invalid fixed campaign request")
     root = Path(policy["approval"]["root"]).resolve(strict=True)
     def referenced(name):
         ref = policy[name]
@@ -240,7 +240,7 @@ def generation_storage_scope(args, launch):
         return None
     policy = json.loads(launch[1])
     if policy.get("schema", "").startswith("softqp.r4.generate-"):
-        require(args.campaign and policy["schema"] == "softqp.r4.generate-campaign-policy/2",
+        require(args.campaign and policy["schema"] == "softqp.r4.generate-campaign-policy/3",
                 "scientific generation requires the version-2 durable campaign route")
     else:
         return None

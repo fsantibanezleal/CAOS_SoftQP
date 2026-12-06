@@ -209,10 +209,15 @@ class GenerationBudget:
 
 
 @contextmanager
-def writing(path, size):
+def writing(path, size, *, expected_sha256=None, publication="move", overwrite=False):
     budget = active()
     if budget is None:
-        yield
+        yield None
+    elif getattr(budget, "policy_version", None) == 3:
+        with budget.transaction(path, size, expected_sha256=expected_sha256,
+                                publication=publication, overwrite=overwrite) as transaction:
+            yield transaction
     else:
+        # Historical policy2 controls remain executable; registered policy3 cannot use them.
         with budget.write(path, size):
-            yield
+            yield None

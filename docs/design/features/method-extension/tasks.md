@@ -39,3 +39,7 @@ Pending after U1 acceptance: isolated environment/ABI admission, actual comparat
 | Task | Depends on | Requirements | Work | Gate |
 |---|---|---|---|---|
 | GS1 | existing governed generation | LC-041, LC-042 | Enforce source and supervisor storage ownership, retain adversarial failures and qualify the complete accounting journey before I1. | `tests/test_generation_budget.py`; `tests/test_generation_supervisor_storage.py`; independently measured full-capacity admission |
+
+### Policy3 generation accounting
+
+Implement the independently reviewed original-R4 accepted-state hierarchy with typed real writer/lease/directory lifecycle hooks; preserve legacy policy2 failures, exact canonical payloads and fresh reader checks. Validate hostile file/directory streams and same-ID handoffs, actual completion/recovery/cleanup and full representative-population32frame resource timing. No production profile/I1 or genuine draw follows from focused controls. Final capacity and independent implementation acceptance remain open.

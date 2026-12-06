@@ -57,7 +57,7 @@ def test_adversarial_supervisor_scope_binds_actual_profile_before_traversing_acc
         directory.mkdir()
     args = SimpleNamespace(campaign=True, run=run, source=source, profile=profile,
                            python=runtime / "Scripts/python.exe", base_python=base / "python.exe", tools=tools)
-    policy = dict(schema="softqp.r4.generate-campaign-policy/2", supervisor_root=str(run),
+    policy = dict(schema="softqp.r4.generate-campaign-policy/3", supervisor_root=str(run),
                   supervisor_allowance_bytes=256 * 2**20, max_artifact_bytes=8 * 2**30,
                   artifact_roots=[str(profile)], engine_root=str(engine), design_root=str(design),
                   approval={"root": str(authority)})

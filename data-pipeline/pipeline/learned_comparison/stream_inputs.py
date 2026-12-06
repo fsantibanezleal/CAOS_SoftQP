@@ -795,7 +795,7 @@ def read_stream_artifact(path, context, *, expected_sha256, **admission):
         raise c.ContractError("stream artifact unavailable") from error
 
 
-def write_stream_artifact(document, relative, context, **admission):
+def write_stream_artifact(document, relative, context, *, _storage_transaction=None, **admission):
     """Admit and atomically write an absent file in the configured external directory."""
     raw = c.canonical_bytes(document)
     immutable = c.strict_loads(raw)
@@ -820,20 +820,35 @@ def write_stream_artifact(document, relative, context, **admission):
             published = False
             accepted = False
             checksum = c.digest(raw)
+            from . import generation_budget as storage
+            budget = storage.active()
+            if getattr(budget, "policy_version", None) == 3:
+                c.ensure(_storage_transaction is not None, "scientific stream writer requires original transaction")
+                _storage_transaction.validate(target, raw, "link")
             try:
                 with tempfile.NamedTemporaryFile(dir=parent, prefix=".stream-", delete=False) as handle:
                     temporary = Path(handle.name)
-                    handle.write(raw)
+                    if _storage_transaction is not None:
+                        _storage_transaction.created(temporary, handle)
+                    c.ensure(handle.write(raw) == len(raw), "stream output write was partial")
                     handle.flush()
                     os.fsync(handle.fileno())
+                    if _storage_transaction is not None:
+                        _storage_transaction.flushed(handle)
+                if _storage_transaction is not None:
+                    _storage_transaction.reacquire_pending()
                 read_stream_artifact(temporary, context, expected_sha256=checksum, **admission)
                 os.link(temporary, target)
                 published = True
+                if _storage_transaction is not None:
+                    _storage_transaction.linked()
                 result = read_stream_artifact(target, context, expected_sha256=checksum, **admission)
+                if _storage_transaction is not None:
+                    _storage_transaction.retire_link_temporary()
                 accepted = True
                 return result
             finally:
-                if temporary is not None:
+                if temporary is not None and _storage_transaction is None:
                     try:
                         if published and not accepted and os.path.samestat(target.lstat(), temporary.lstat()):
                             target.unlink()
