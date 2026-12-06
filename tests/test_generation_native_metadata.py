@@ -131,6 +131,16 @@ def test_actual_native_decoder_copies_only_used_blob_once(census, actual_tree, m
     # Oversized capacity makes a whole-capacity copy observable without a
     # large namespace, filesystem population or source-generation workload.
     capacity = 4 * 2**20
+    # A real same-capacity empty query includes the held-file recheck's own
+    # hashing scratch. Compare against it, rather than pretending ctypes
+    # allocation is the query's only legitimate peak-memory contributor.
+    assert not tracemalloc.is_tracing()
+    tracemalloc.start()
+    try:
+        census.query([], {}, name_capacity=capacity)
+        _, empty_peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
     with monkeypatch.context() as patch:
         patch.setattr(C, "create_string_buffer", tracked_buffer)
         patch.setattr(C, "string_at", tracked_string_at)
@@ -144,6 +154,7 @@ def test_actual_native_decoder_copies_only_used_blob_once(census, actual_tree, m
     expected_bytes = sum(len(name.encode("utf-16-le")) for names in namespaces.values() for name in names)
     print(json.dumps({"raw_capacity_reads": raw_reads, "bounded_blob_reads": blob_reads,
                       "allocated_capacities": allocated, "traced_peak_bytes": peak,
+                      "same_capacity_empty_query_peak_bytes": empty_peak,
                       "observations": measured}, sort_keys=True))
     assert raw_reads == [], "per-entry whole-capacity materialization is forbidden"
     assert blob_reads == [expected_bytes]
@@ -156,7 +167,7 @@ def test_actual_native_decoder_copies_only_used_blob_once(census, actual_tree, m
     assert measured["marshalling"]["index_dict_bytes"] > 0
     assert measured["marshalling"]["namespace_value_tuple_bytes"] > 0
     assert measured["marshalling"]["decoded_name_object_bytes"] > 0
-    assert peak < capacity + 2**20, "unused name capacity must not be copied into another full buffer"
+    assert peak < empty_peak + 2**20, "unused name capacity must not be copied into another full buffer"
 
 
 @pytest.mark.parametrize("fault", ["status", "returned-bound"])
