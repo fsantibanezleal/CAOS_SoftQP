@@ -1,6 +1,6 @@
 \subsection{Supervised native run and projection}\label{sec:wire-learning-native-run}
 The supervised native worker solves reference candidates before assigning
-native labels. It emits a version 1.0.0 run inventory, typed native attempts
+native labels. It emits a schema 1.0.0 run inventory, typed native attempts
 and phase-local projection. The consuming reader independently reopens the
 scoped inventory and each expected row, then reconciles the roles, ordered
 inputs, attempt result digests and worker identity. An attempt carries the
@@ -16,8 +16,8 @@ exercises each boundary under explicit exclusion from scientific evaluation.
 A role projection retains the same fixed source-frame inventory when a worker reports failure.
 
 \subsection{Supervised training run}\label{sec:wire-learning-training-run}
-The supervised training worker writes a version 1.0.0 nominal run or
-failure receipt for training, resume, selected-checkpoint export and
+The supervised training worker writes a schema 1.0.0 nominal run or
+failure record for training, resume, selected-checkpoint export and
 independent reproduction. The run records train and validation phase
 identities, source, runtime and preflight digests, method, seed, ordered
 heads, checkpoint and snapshot references, resource observations and the
@@ -32,10 +32,11 @@ selected checkpoint, unavailable head or unrelated run. Table
 complete saved run independently reopenable. Excluded controls exercise
 actual fitting, numeric optimizer resume and verification; they do not
 produce the real three-seed fit.
-An epoch score measures the fitted objective on a particular validation role, while fit eligibility depends on separate role isolation.
+An epoch score measures the fitted objective on a particular validation role,
+while fit eligibility depends on separate role isolation.
 
 \subsection{Frozen inference payload}\label{sec:wire-learning-frozen-inference}
-The selected-checkpoint exporter writes a version 1.0.0 immutable
+The selected-checkpoint exporter writes a schema 1.0.0 immutable
 inference payload, linking the method, seed and scope with the training
 run, selection, population and preflight. The model loader reads the
 checkpoint reference and exact selected numeric weights. Arrays are
@@ -51,13 +52,14 @@ defines the typed storage and trust references. The excluded fixture
 shows that a selected model can be reopened without either fitting
 role, while its fixture purpose excludes it from the scientific
 population.
-The export carries a frozen identity and can be independently consumed even when the training job directories are absent.
+The export carries a frozen identity and can be independently consumed even
+when the training job directories are absent.
 
-\subsection{Role-local calibration receipt}\label{sec:wire-learning-stream-calibration}
-A role-local worker writes a version 1.0.0 calibration receipt against
+\subsection{Role-local calibration record}\label{sec:wire-learning-stream-calibration}
+A role-local worker writes a schema 1.0.0 calibration record against
 the exact frozen checkpoint and calibration phase. Consumers match
 calibration, source population, runtime, preflight and method seed
-before admitting predictions. The receipt links the worker and
+before admitting predictions. The record links the worker and
 observations, reports resource quantities in their clock and memory
 units and carries selected values and a disposition. Graph probabilities,
 threshold, F1 and calibration-quality measures are dimensionless;
@@ -70,7 +72,9 @@ another model seed. The schema fields in Table
 and applicability inspectable. The actual software control excludes
 fit payloads during calibration. It illustrates role isolation
 without demonstrating a science-qualified threshold.
-The reader checks checkpoint-specific calibration identity, so even a numerically identical threshold from an unrelated fit cannot replace the required calibration artifact.
+The reader checks checkpoint-specific calibration identity, so even a
+numerically identical threshold from an unrelated fit cannot replace the
+required calibration artifact.
 
 \subsection{Frozen inference preprocessing}\label{sec:wire-learning-inference-preprocessing}
 The training exporter publishes frozen preprocessing only after the
@@ -108,7 +112,8 @@ the eligible method slot. Table~\ref{tab:wire-learning-evaluation-model-bundle}
 defines the possible dispositions and references. Software tests reopen
 both model families without exposing the original fit jobs or phase
 roots at inference.
-The consuming bundle reader opens numeric bytes against the expected roster before using any learned output.
+The consuming bundle reader opens numeric bytes against the expected roster
+before using any learned output.
 
 \subsection{Evaluation model failure}\label{sec:wire-learning-evaluation-model-failure}
 The roster publisher consumes independently pinned failure and evidence
@@ -127,7 +132,8 @@ denominator. The shape in Table
 without assigning nominal weights or an inferred threshold. The
 excluded roster case tests preservation and refusal. It gives no
 evidence that the same model combination will fail in a genuine fit.
-A producer cannot declare a missing model based on an absent local path without the independently scoped failure evidence.
+A producer cannot declare a missing model based on an absent local path without
+the independently scoped failure evidence.
 
 \subsection{Evaluation model roster}\label{sec:wire-learning-evaluation-model-roster}
 The publisher derives an ordered method-and-seed roster for held-out
@@ -146,7 +152,8 @@ into evaluation. Table~\ref{tab:wire-learning-evaluation-model-roster}
 shows the required entry structure. The excluded fixtures exercise
 complete rosters, swapped order and absent ancestry. They do not
 count toward any of the six genuine trained or calibrated dispositions.
-Independent disposition references permit inclusion of the predeclared model denominator while preventing unrestricted checkpoint selection.
+Independent disposition references permit inclusion of the predeclared model
+denominator while preventing unrestricted checkpoint selection.
 
 \subsection{Registered held-out slot inventory}\label{sec:wire-test-slot-index}
 The independently pinned registration inventory supplies the
@@ -165,7 +172,8 @@ the schema's boundaries for the typed index. The excluded test
 builds and pins its own slot index. That input is suitable for
 admission and refusal checks, and cannot stand in for the real
 held-out population.
-The registered frame order also fixes how previous-state controls can retain their predecessor within a trajectory.
+The registered frame order also fixes how previous-state controls can retain
+their predecessor within a trajectory.
 
 \subsection{Test input projection}\label{sec:wire-test-input-projection}
 The held-out materializer writes the
@@ -185,7 +193,8 @@ its identity are retained. The available test fixture verifies
 actual pairing and refusal with excluded inputs. The genuine
 projection still depends on the independently admitted source
 population and fit closure.
-A valid source elsewhere in the case inventory is insufficient when the active projection does not admit its role.
+A valid source elsewhere in the case inventory is insufficient when the active
+projection does not admit its role.
 
 \subsection{Held-out native run}\label{sec:wire-test-native-run}
 The test-native supervisor writes
@@ -205,7 +214,8 @@ even when the input dimensions happened to match. Table
 \ref{tab:wire-test-native-run} defines the inventory and workers.
 Existing positives execute native code on the excluded software
 population under constrained access.
-The role-local run binds the same roster used by candidate dispatch, so native reference status cannot authorize a model change.
+The role-local run binds the same roster used by candidate dispatch, so native
+reference status cannot authorize a model change.
 
 \subsection{Held-out native attempt}\label{sec:wire-test-native-attempt}
 An owned native test worker emits
@@ -247,11 +257,12 @@ used for the independent reopen. The positive software
 exercise starts from an excluded roster and actually uses a
 native worker, but grants no general permission to open the
 real test role or to report a scientific comparison.
-The reader verifies every exact expected record and cannot accept a proof assembled from successful attempts alone.
+The reader verifies every exact expected record and cannot accept a proof
+assembled from successful attempts alone.
 
-\subsection{Held-out trial receipt, first wire format}\label{sec:wire-learning-heldout-trial-receipt}
+\subsection{Held-out trial record, first wire format}\label{sec:wire-learning-heldout-trial-receipt} % voice-ok: exact wire identifier or LaTeX label
 The external parent produces
-\path|softqp.r4.heldout-trial-receipt/1| after observing the
+\path|softqp.r4.heldout-trial-receipt/1| after observing the % voice-ok: exact wire identifier or LaTeX label
 owned worker. Exact key, ordinal, request, policy, profile,
 nonce, process identifier, child evidence digest and parent
 clock values bind the observed result to one experiment
@@ -262,17 +273,19 @@ digest and derives cost from the observed child evidence
 instead of trusting a timing value printed by a worker.
 Missing, late or unverifiable observations cannot carry
 an accepted finite cost, and the eligible slot remains.
-Table~\ref{tab:wire-learning-heldout-trial-receipt} gives the
+Table~\ref{tab:wire-learning-heldout-trial-receipt} gives the % voice-ok: exact wire identifier or LaTeX label
 legacy structure. Owned-worker controls exercise deadline and
 missing-state handling. The first wire format remains
 independently admissible for its existing evidence, alongside
-the separate candidate receipt structure.
-Exact workload and release order are part of the timed observation. A scheduled but unobserved or deadline-exceeding child therefore retains a failure without a replacement execution under the old ordinal.
+the separate candidate record structure.
+Exact workload and release order are part of the timed observation. A scheduled
+but unobserved or deadline-exceeding child therefore retains a failure without
+a replacement execution under the old ordinal.
 
-\subsection{Candidate trial receipt, second wire format}\label{sec:wire-candidate-trial-receipt}
+\subsection{Candidate trial record, second wire format}\label{sec:wire-candidate-trial-receipt} % voice-ok: exact wire identifier or LaTeX label
 The candidate broker emits
-\path|softqp.r4.heldout-trial-receipt/2| for candidate
-validation. Its version 2.0.0 schema retains the expected
+\path|softqp.r4.heldout-trial-receipt/2| for candidate % voice-ok: exact wire identifier or LaTeX label
+validation. Its schema 2.0.0 retains the expected
 key and ordinal, request, policy and runtime profile,
 nonce and process identity, parent release and observation
 times, exact frame identity and content-addressed numeric
@@ -283,13 +296,14 @@ reader reopens the native and frame evidence and validates
 numeric contents rather than relying on shape alone.
 Late or missing evidence retains a failure even if an
 unowned file claims a valid solution. An excluded fixture
-cannot become a registered receipt by replacing a digest.
-Table~\ref{tab:wire-candidate-trial-receipt} shows the
-new evidence links. The two receipt versions coexist,
+cannot become a registered record by replacing a digest.
+Table~\ref{tab:wire-candidate-trial-receipt} shows the % voice-ok: exact wire identifier or LaTeX label
+new evidence links. The two record versions coexist,
 and the excluded R3 and R4 records exercise the
-version 2 shape without establishing eligible scientific
+schema 2 shape without establishing eligible scientific
 measurements.
-The numeric evidence is independently reopened before computing matched cost, rather than trusting a standalone receipt with a plausible duration.
+The numeric evidence is independently reopened before computing matched cost,
+rather than trusting a standalone record with a plausible duration.
 
 \subsection{Candidate export and matched evidence}\label{sec:wire-candidate-export}
 The staging writer derives
@@ -312,5 +326,6 @@ make those conditions checkable, including the startup
 group. The excluded exports exercise exact sharding,
 dispositions and recomputation without supporting a
 claim about the performance of either learned initializer.
-The archived shape includes startup independently of trial outcome, so a complete matrix does not prove startup coverage.
+The archived shape includes startup independently of trial outcome, so a
+complete matrix does not prove startup coverage.
 

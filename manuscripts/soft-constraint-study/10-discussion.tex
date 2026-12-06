@@ -54,3 +54,15 @@ from an objective mismatch or a negative computational finding. They do
 not establish adoption, realized savings or safety. Those questions require
 different data, deployment conditions and evidence than the synthetic
 optimization studies described here.
+
+The additional routes expose another cost distinction. A learned
+initial vector can reduce the native iteration count while dense
+feature construction, copying, inference and setup dominate total
+time. A graph prediction can seed an effective working set or
+trigger repeated native attempts that are more expensive than
+starting with equality flags alone. The three official sparse
+comparators avoid model preprocessing and loading, while the
+finite-side conversion, sparse factor fill and stopping behavior
+differ by backend. The matched cold and previous-state routes
+make these mechanisms testable without giving one numerical
+method a recycled factor or a less expensive stopping criterion.

@@ -4255,16 +4255,16 @@ Table~\ref{tab:wire-test-native-proof} gives the field paths admitted by \path|t
 \end{longtable}\endgroup
 
 % softqp-learning-heldout-trial-receipt.schema.json sha256 1febb24086a4ebaafaa7dde0cc98d8ee4d40e4826eadfef1922cfc6dd18b93c6
-Table~\ref{tab:wire-learning-heldout-trial-receipt} gives the field paths admitted by \path|learning-heldout-trial-receipt| (\path|softqp.r4.heldout-trial-receipt/1|).
+Table~\ref{tab:wire-learning-heldout-trial-receipt} gives the field paths admitted by \path|learning-heldout-trial-receipt| (\path|softqp.r4.heldout-trial-receipt/1|). % voice-ok: exact wire identifier or LaTeX label
 \begingroup\footnotesize
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{.41\textwidth}>{\raggedright\arraybackslash}p{.15\textwidth}>{\raggedright\arraybackslash}p{.38\textwidth}@{}}
-\caption{Schema-derived field paths and structural restrictions for the indicated learning boundary, including nested values, permitted branches and optional fields.}\label{tab:wire-learning-heldout-trial-receipt}\\
+\caption{Schema-derived field paths and structural restrictions for the indicated learning boundary, including nested values, permitted branches and optional fields.}\label{tab:wire-learning-heldout-trial-receipt}\\ % voice-ok: exact wire identifier or LaTeX label
 \toprule Field path & JSON type & Structural restrictions \\\midrule\endfirsthead
 \toprule Field path & JSON type & Structural restrictions \\\midrule\endhead
 \bottomrule\endfoot
 \path|$| & object &  \\
 \path|$.additionalProperties| & rule & forbidden \\
-\path|$.schema| & schema, required & \path|const| \path|softqp.r4.heldout-trial-receipt/1| \\
+\path|$.schema| & schema, required & \path|const| \path|softqp.r4.heldout-trial-receipt/1| \\ % voice-ok: exact schema value
 \path|$.key| & array, required & \path|minItems| \path|8| \\
 \path|$.key.prefixItems[1]| & schema & \path|enum| \path|lifted|, \path|generalized|, \path|asymmetric|, \path|directional|, \path|daqp|, \path|flex|, \path|elastiqp|, \path|clarabel|, \path|proxqp|, \path|piqp|, \path|learned_osqp|, \path|learned_daqp|, \path|cold_osqp|, \path|cold_daqp|, \path|previous_osqp|, \path|previous_daqp| \\
 \path|$.key.prefixItems[2]| & schema & \path|enum| \path|0|, \path|41001|, \path|41002|, \path|41003| \\
@@ -4289,16 +4289,16 @@ Table~\ref{tab:wire-learning-heldout-trial-receipt} gives the field paths admitt
 \end{longtable}\endgroup
 
 % softqp-candidate-trial-receipt.schema.json sha256 ca174ca5b3aad24bdc0d85ea6c30437d528bfe05375cbd0aac04a1afedf80d76
-Table~\ref{tab:wire-candidate-trial-receipt} gives the field paths admitted by \path|candidate-trial-receipt| (\path|softqp.r4.heldout-trial-receipt/2, schema 2.0.0|).
+Table~\ref{tab:wire-candidate-trial-receipt} gives the field paths admitted by \path|candidate-trial-receipt| (\path|softqp.r4.heldout-trial-receipt/2, schema 2.0.0|). % voice-ok: exact wire identifier or LaTeX label
 \begingroup\footnotesize
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{.41\textwidth}>{\raggedright\arraybackslash}p{.15\textwidth}>{\raggedright\arraybackslash}p{.38\textwidth}@{}}
-\caption{Schema-derived field paths and structural restrictions for the indicated learning boundary, including nested values, permitted branches and optional fields.}\label{tab:wire-candidate-trial-receipt}\\
+\caption{Schema-derived field paths and structural restrictions for the indicated learning boundary, including nested values, permitted branches and optional fields.}\label{tab:wire-candidate-trial-receipt}\\ % voice-ok: exact wire identifier or LaTeX label
 \toprule Field path & JSON type & Structural restrictions \\\midrule\endfirsthead
 \toprule Field path & JSON type & Structural restrictions \\\midrule\endhead
 \bottomrule\endfoot
 \path|$| & object &  \\
 \path|$.additionalProperties| & rule & forbidden \\
-\path|$.schema| & schema, required & \path|const| \path|softqp.r4.heldout-trial-receipt/2| \\
+\path|$.schema| & schema, required & \path|const| \path|softqp.r4.heldout-trial-receipt/2| \\ % voice-ok: exact schema value
 \path|$.key| & array, required & \path|minItems| \path|8| \\
 \path|$.key.prefixItems[1]| & schema & \path|enum| \path|lifted|, \path|generalized|, \path|asymmetric|, \path|directional|, \path|daqp|, \path|flex|, \path|elastiqp|, \path|clarabel|, \path|proxqp|, \path|piqp|, \path|learned_osqp|, \path|learned_daqp|, \path|cold_osqp|, \path|cold_daqp|, \path|previous_osqp|, \path|previous_daqp| \\
 \path|$.key.prefixItems[2]| & schema & \path|enum| \path|0|, \path|41001|, \path|41002|, \path|41003| \\

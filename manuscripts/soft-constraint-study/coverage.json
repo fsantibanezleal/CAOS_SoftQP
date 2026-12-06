@@ -3,7 +3,8 @@
   "title_support": [
     "tab:main-results",
     "fig:original-effect",
-    "fig:coupled-population"
+    "fig:coupled-population",
+    "tab:extended-evidence"
   ],
   "methods": {
     "M-1": "sec:lift",

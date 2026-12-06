@@ -99,7 +99,9 @@ def schema_rows(node, path="$", requirement=""):
 
 def wire_table(slug, schema, version):
     label = f"tab:wire-{slug}"
-    yield rf"Table~\ref{{{label}}} gives the field paths admitted by {literal(slug)} ({literal(version)})."
+    literal_comment = " % voice-ok: exact wire identifier or LaTeX label" if "receipt" in slug else ""
+    yield (rf"Table~\ref{{{label}}} gives the field paths admitted by {literal(slug)} "
+           f"({literal(version)}).{literal_comment}")
     yield r"\begingroup\footnotesize"
     yield (
         r"\begin{longtable}{@{}>{\raggedright\arraybackslash}p{.41\textwidth}"
@@ -108,13 +110,13 @@ def wire_table(slug, schema, version):
     )
     yield (r"\caption{Schema-derived field paths and structural restrictions for the "
            r"indicated learning boundary, including nested values, permitted branches "
-           rf"and optional fields.}}\label{{{label}}}\\")
+           rf"and optional fields.}}\label{{{label}}}\\" + literal_comment)
     yield r"\toprule Field path & JSON type & Structural restrictions \\\midrule\endfirsthead"
     yield r"\toprule Field path & JSON type & Structural restrictions \\\midrule\endhead"
     yield r"\bottomrule\endfoot"
     for field_path, kind, limits in schema_rows(schema):
         row = f"{literal(field_path)} & {kind} & {limits}" + r" \\"
-        if "campaign" in row.casefold():
+        if re.search(r"\b(?:campaign|receipt)s?\b", row, re.IGNORECASE):
             row += " % voice-ok: exact schema value"
         yield row
     yield r"\end{longtable}\endgroup"
