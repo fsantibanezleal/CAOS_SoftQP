@@ -33,3 +33,9 @@ Pending after U1 acceptance: isolated environment/ABI admission, actual comparat
 1. Independently review the dimensioned [streamed input design](stream-inputs.md) and freeze new schemas without changing the legacy formats.
 2. Verify exact original and feature parity on actual role-local files and exercise independent stream/phase/checkpoint trust.
 3. Record fixture storage/read/working-set measurements and reserve actual full population and training admission for the independently registered campaign.
+
+## Storage enforcement and admission
+
+| Task | Depends on | Requirements | Work | Gate |
+|---|---|---|---|---|
+| GS1 | existing governed generation | LC-041, LC-042 | Enforce source and supervisor storage ownership, retain adversarial failures and qualify the complete accounting journey before I1. | `tests/test_generation_budget.py`; `tests/test_generation_supervisor_storage.py`; independently measured full-capacity admission |

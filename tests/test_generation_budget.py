@@ -17,7 +17,7 @@ def budget(tmp_path, *, limit=100):
     return output, GenerationBudget([output], output=output, protected=[protected], limit=limit)
 
 
-def test_pending_overwrite_and_duplicate_publication_count_simultaneous_bytes(tmp_path):
+def test_adversarial_pending_overwrite_and_duplicate_publication_count_simultaneous_bytes(tmp_path):
     output, b = budget(tmp_path)
     target = output / "source.json"
     with b.write(target, 60):
@@ -34,7 +34,7 @@ def test_pending_overwrite_and_duplicate_publication_count_simultaneous_bytes(tm
 
 
 @pytest.mark.parametrize("mutation", ["new", "grow", "remove", "replace"])
-def test_foreign_mutation_between_census_and_reservation_refuses(tmp_path, mutation):
+def test_adversarial_foreign_mutation_between_census_and_reservation_refuses(tmp_path, mutation):
     output, b = budget(tmp_path)
     path = output / "owned.json"
     with b.write(path, 2):
@@ -53,7 +53,7 @@ def test_foreign_mutation_between_census_and_reservation_refuses(tmp_path, mutat
             pytest.fail("unexplained mutation reached a write")
 
 
-def test_foreign_growth_during_publication_is_not_accepted(tmp_path):
+def test_adversarial_foreign_growth_during_publication_is_not_accepted(tmp_path):
     output, b = budget(tmp_path)
     target = output / "source.json"
     with pytest.raises(c.ContractError, match="during an owned write"):
@@ -64,7 +64,7 @@ def test_foreign_growth_during_publication_is_not_accepted(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["ancestor", "descendant", "equal"])
-def test_protected_roots_refuse_before_traversal(tmp_path, monkeypatch, kind):
+def test_adversarial_protected_roots_refuse_before_traversal(tmp_path, monkeypatch, kind):
     protected = tmp_path / "authority"
     protected.mkdir()
     root = {"ancestor": tmp_path, "descendant": protected / "inside", "equal": protected}[kind]
@@ -75,7 +75,7 @@ def test_protected_roots_refuse_before_traversal(tmp_path, monkeypatch, kind):
         GenerationBudget([root], output=root, protected=[protected])
 
 
-def test_nested_roots_refuse_and_existing_hardlinks_are_not_double_owned(tmp_path):
+def test_adversarial_nested_roots_refuse_and_existing_hardlinks_are_not_double_owned(tmp_path):
     output = tmp_path / "artifacts"
     output.mkdir()
     child = output / "child"
@@ -89,7 +89,7 @@ def test_nested_roots_refuse_and_existing_hardlinks_are_not_double_owned(tmp_pat
         GenerationBudget([output], output=output, protected=[])
 
 
-def test_exact_frontier_exception_never_traverses_other_governance(tmp_path, monkeypatch):
+def test_adversarial_exact_frontier_exception_never_traverses_other_governance(tmp_path, monkeypatch):
     output, _ = budget(tmp_path)
     authority = tmp_path / "authority"
     frontier = authority / "frontier.json"
@@ -113,7 +113,7 @@ def test_exact_frontier_exception_never_traverses_other_governance(tmp_path, mon
             pytest.fail("general governance write admitted")
 
 
-def test_verified_cleanup_and_scoped_budget_survive_failure_without_resetting_inventory(tmp_path):
+def test_adversarial_verified_cleanup_and_scoped_budget_survive_failure_without_resetting_inventory(tmp_path):
     output, b = budget(tmp_path)
     target = output / "stage.json"
     with pytest.raises(RuntimeError, match="excluded crash"):
@@ -129,7 +129,7 @@ def test_verified_cleanup_and_scoped_budget_survive_failure_without_resetting_in
         active(required=True)
 
 
-def test_partial_write_reservation_never_advances_known_inventory(tmp_path):
+def test_adversarial_partial_write_reservation_never_advances_known_inventory(tmp_path):
     output, b = budget(tmp_path)
     target = output / "failed.json"
     with pytest.raises(OSError, match="excluded crash"):
@@ -140,7 +140,7 @@ def test_partial_write_reservation_never_advances_known_inventory(tmp_path):
         b.check()
 
 
-def test_nested_reservations_refuse_before_second_payload_is_written(tmp_path):
+def test_adversarial_nested_reservations_refuse_before_second_payload_is_written(tmp_path):
     output, b = budget(tmp_path)
     with b.write(output / "first", 60):
         with pytest.raises(c.ContractError, match="overlapping generation reservation"):
@@ -150,7 +150,7 @@ def test_nested_reservations_refuse_before_second_payload_is_written(tmp_path):
     assert b.check() == 60 and not (output / "second").exists()
 
 
-def test_orphaned_exact_governance_pending_file_is_counted_and_refused(tmp_path):
+def test_adversarial_orphaned_exact_governance_pending_file_is_counted_and_refused(tmp_path):
     output, _ = budget(tmp_path)
     authority = tmp_path / "authority"
     frontier = authority / "frontier.json"
@@ -163,7 +163,7 @@ def test_orphaned_exact_governance_pending_file_is_counted_and_refused(tmp_path)
         GenerationBudget([output], output=output, protected=[authority], frontier=frontier)
 
 
-def test_cleanup_refuses_a_foreign_replacement_after_initial_census(tmp_path, monkeypatch):
+def test_adversarial_cleanup_refuses_a_foreign_replacement_after_initial_census(tmp_path, monkeypatch):
     output, b = budget(tmp_path)
     target = output / "stage.json"
     with b.write(target, 3):

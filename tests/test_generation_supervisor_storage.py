@@ -13,7 +13,7 @@ V = runpy.run_path(str(Path(__file__).resolve().parents[1]
                          / "environments/method-extension-scientific/verify.py"))
 
 
-def test_actual_profile_recipe_and_retained_render_shape_are_admitted(tmp_path):
+def test_adversarial_actual_profile_recipe_and_retained_render_shape_are_admitted(tmp_path):
     import hashlib
 
     raw = b"# excluded retained render bytes\n"
@@ -27,13 +27,13 @@ def test_actual_profile_recipe_and_retained_render_shape_are_admitted(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["arbitrary.json", "slot-05040-start.json", "empty-bytecode-prefix"])
-def test_unknown_supervisor_files_and_slot_escape_refuse(tmp_path, name):
+def test_adversarial_unknown_supervisor_files_and_slot_escape_refuse(tmp_path, name):
     (tmp_path / name).write_bytes(b"{}")
     with pytest.raises(ValueError):
         V["generation_supervisor_bytes"](tmp_path, {}, {})
 
 
-def test_log_pipe_drains_retain_only_the_fixed_reserved_bytes():
+def test_adversarial_log_pipe_drains_retain_only_the_fixed_reserved_bytes():
     out, err = io.BytesIO(), io.BytesIO()
     process = SimpleNamespace(stdout=io.BytesIO(b"x" * (16 * 2**20 + 1)), stderr=io.BytesIO(b"error"))
     exceeded, threads = V["bounded_generation_logs"](process, out, err)
@@ -43,13 +43,13 @@ def test_log_pipe_drains_retain_only_the_fixed_reserved_bytes():
     assert exceeded.is_set() and len(out.getvalue()) == 16 * 2**20 and err.getvalue() == b"error"
 
 
-def test_marker_size_refuses_before_a_pending_file_is_created(tmp_path):
+def test_adversarial_marker_size_refuses_before_a_pending_file_is_created(tmp_path):
     with pytest.raises(ValueError, match="fixed reservation"):
         V["write_marker"](tmp_path, "slot-00000-start.json", {"oversize": "x" * 8192})
     assert not list(tmp_path.iterdir())
 
 
-def test_supervisor_scope_binds_actual_profile_before_traversing_accounting(tmp_path):
+def test_adversarial_supervisor_scope_binds_actual_profile_before_traversing_accounting(tmp_path):
     run, source, profile, runtime, base, tools, authority, design, engine = (
         tmp_path / name for name in ("run", "source", "profile", "runtime", "base", "tools", "authority", "design", "engine")
     )
