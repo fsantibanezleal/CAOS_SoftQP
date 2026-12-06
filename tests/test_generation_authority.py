@@ -188,8 +188,9 @@ def test_registered_dispatch_refuses_standalone_before_reading_governance_or_dra
 def test_dispatch_does_not_take_a_policy_or_different_slot_from_the_request(monkeypatch, tmp_path):
     request = _source_request()
     policy = {key: None for key in ("approval", "product_root", "engine_root", "design_root",
-                                  "output_root", "locks", "protocol")}
-    policy.update(schema="softqp.r4.generate-source-policy/1", slot={**request["slot"], "unit": 1})
+                                  "output_root", "locks", "protocol", "artifact_roots", "max_artifact_bytes",
+                                  "supervisor_root", "supervisor_allowance_bytes")}
+    policy.update(schema="softqp.r4.generate-source-policy/2", slot={**request["slot"], "unit": 1})
     monkeypatch.setattr(g, "generator_worker_policy", lambda *_: (policy, "1"*64, "2"*64))
 
     def forbidden(*args, **kwargs):
@@ -206,7 +207,7 @@ def test_dispatch_does_not_take_a_policy_or_different_slot_from_the_request(monk
 
 def _source_scope():
     request = _source_request()
-    policy = c.canonical_bytes({"schema": "softqp.r4.generate-source-policy/1", "slot": request["slot"]})
+    policy = c.canonical_bytes({"schema": "softqp.r4.generate-source-policy/2", "slot": request["slot"]})
     return a._GeneratorWorkerScope(object(), _hash(request), c.digest(policy), ("N12", 0, "train", 0)), policy
 
 

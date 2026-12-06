@@ -12,8 +12,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import threading
 import time
 from types import ModuleType
 
@@ -196,7 +198,7 @@ def campaign_bounds(args, launch):
     raw, governance = launch
     request, policy = json.loads(raw), json.loads(governance)
     require(request["schema"] == "softqp.r4.generate-campaign-request/1" and
-            policy["schema"] == "softqp.r4.generate-campaign-policy/1", "invalid fixed campaign request")
+            policy["schema"] == "softqp.r4.generate-campaign-policy/2", "invalid fixed campaign request")
     root = Path(policy["approval"]["root"]).resolve(strict=True)
     def referenced(name):
         ref = policy[name]
@@ -222,8 +224,118 @@ def campaign_bounds(args, launch):
 
 def write_marker(root, name, data):
     staged = root / (name + ".pending")
-    staged.write_bytes(json.dumps(data, allow_nan=False, sort_keys=True).encode())
+    raw = json.dumps(data, allow_nan=False, sort_keys=True).encode()
+    require(len(raw) <= 8192, "owned marker exceeds its fixed reservation")
+    staged.write_bytes(raw)
     staged.rename(root / name)
+
+
+GENERATION_SUPERVISOR_ALLOWANCE = 256 * 2**20
+_GENERATION_LOG_ROOT = None
+
+
+def generation_storage_scope(args, launch):
+    """Bind actual supervisor/profile roots before traversing scientific storage."""
+    if launch is None:
+        return None
+    policy = json.loads(launch[1])
+    if policy.get("schema", "").startswith("softqp.r4.generate-"):
+        require(args.campaign and policy["schema"] == "softqp.r4.generate-campaign-policy/2",
+                "scientific generation requires the version-2 durable campaign route")
+    else:
+        return None
+    require(policy.get("supervisor_root") == str(args.run)
+            and type(policy.get("supervisor_allowance_bytes")) is int
+            and policy["supervisor_allowance_bytes"] == GENERATION_SUPERVISOR_ALLOWANCE
+            and type(policy.get("max_artifact_bytes")) is int
+            and policy["max_artifact_bytes"] == 8 * 2**30,
+            "generation supervisor identity or fixed storage reservation differs")
+    raw_roots = policy.get("artifact_roots")
+    require(type(raw_roots) is list and raw_roots and all(type(root) is str for root in raw_roots),
+            "generation artifact roots must be independently pinned")
+    roots = tuple(Path(root) for root in raw_roots)
+    protected = (args.run, args.source, args.profile, args.python.parents[1], args.base_python.parent,
+                 args.tools, Path(policy["engine_root"]), Path(policy["design_root"]),
+                 Path(policy["approval"]["root"]))
+    require(not any(root.is_relative_to(other) or other.is_relative_to(root)
+                    for root in roots for other in protected if other is not None),
+            "generation artifact accounting overlaps protected profile or supervisor inputs")
+    require(all(root.is_absolute() and ".." not in root.parts
+                and root.resolve(strict=True).parts == root.parts and root.is_dir() for root in roots),
+            "generation artifact roots are not exact existing directories")
+    global _GENERATION_LOG_ROOT
+    _GENERATION_LOG_ROOT = args.run
+    return policy
+
+
+def generation_supervisor_bytes(root, policy, stamp):
+    """Bound concurrent diagnostic writes within a pre-reserved allowance."""
+    if policy is None:
+        return 0
+    total, pending_stages, pending_slots = 0, 0, 0
+    stages = {"scan", "imports", "generate", "final"}
+    derived = stamp.get("derived_python", {})
+    for path in root.iterdir():
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue  # Concurrent exact pending-to-final marker rename; fixed allowance remains reserved.
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                "generation supervisor contains an aliased or nonregular file")
+        name = path.name
+        limit = None
+        if name in ("stdout.log", "stderr.log", "receipt.json"):
+            limit = {"stdout.log": 16, "stderr.log": 4, "receipt.json": 4}[name] * 2**20
+        elif any(name == stage + suffix for stage in stages for suffix in (".json", ".pending")):
+            limit = 16 * 2**20
+            pending_stages += name.endswith(".pending")
+        else:
+            match = re.fullmatch(r"slot-([0-9]{5})-(start|ack|done)\.json(\.pending)?", name)
+            if match:
+                require(int(match[1]) < 5040, "generation supervisor slot outside the registered population")
+                limit = 8192
+                pending_slots += bool(match[3])
+            else:
+                for module, row in derived.items():
+                    if re.fullmatch(re.escape(module) + r"_[a-z0-9_]{8}\.py", name):
+                        limit, expected_sha256 = row["identity"]
+                        load(path, expected_sha256)
+        require(limit is not None and info.st_size <= limit,
+                "unknown or oversized generation supervisor file")
+        total += info.st_size
+    require(pending_stages <= 1 and pending_slots <= 2,
+            "generation supervisor contains orphaned or concurrent pending markers")
+    require(total <= GENERATION_SUPERVISOR_ALLOWANCE, "generation supervisor storage reservation exceeded")
+    return total
+
+
+def bounded_generation_logs(process, stdout, stderr):
+    """Drain pipes with fixed retained-byte caps; children never receive log file handles."""
+    exceeded = threading.Event()
+
+    def drain(source, target, limit):
+        written = 0
+        try:
+            while raw := source.read1(65536):
+                retained = raw[:max(0, limit - written)]
+                if retained:
+                    target.write(retained)
+                    target.flush()
+                    written += len(retained)
+                if len(retained) != len(raw):
+                    exceeded.set()
+        except (OSError, ValueError):
+            exceeded.set()
+        finally:
+            source.close()
+
+    threads = [threading.Thread(target=drain, args=(source, target, limit), daemon=True)
+               for source, target, limit in ((process.stdout, stdout, 16 * 2**20),
+                                              (process.stderr, stderr, 4 * 2**20))]
+    for thread in threads:
+        thread.start()
+    return exceeded, threads
 
 
 def read_marker(path):
@@ -402,7 +514,10 @@ def stage_file(root, stage, observed, started, *, limit=None):
     require(seconds < limit, f"{stage} actual worker deadline exceeded")
     result = {"stage": stage, "pid": os.getpid(), "observed": observed, "worker_seconds": seconds}
     temporary = root / (stage + ".pending")
-    temporary.write_text(json.dumps(result, allow_nan=False, sort_keys=True), encoding="utf-8")
+    raw = json.dumps(result, allow_nan=False, sort_keys=True).encode("utf-8")
+    if root == _GENERATION_LOG_ROOT:
+        require(len(raw) <= 16 * 2**20, "generation stage receipt exceeds reserved bound")
+    temporary.write_bytes(raw)
     temporary.rename(root / (stage + ".json"))
 
 
@@ -850,6 +965,7 @@ def worker(args):
     extension_points_disabled()
     profile, stamp, manifest = configuration(args)
     launch = launch_inputs(args, stamp)
+    generation_storage_scope(args, launch)
     require(not nested or launch is None,
             "leaf accepts only its owned launch descriptor")
     require(bool(args.expected_candidate_launch_sha256) == args.candidate_child,
@@ -1094,6 +1210,7 @@ def supervise(args):
             and not sys.flags.optimize, "isolated no-site supervisor required")
     _, stamp, manifest = configuration(args)
     launch = launch_inputs(args, stamp)
+    generation_policy = generation_storage_scope(args, launch)
     require(sum((args.learning, args.campaign, args.native, args.native_fixture,
                  args.heldout, args.heldout_fixture or args.candidate or args.candidate_recover)) <= 1
             and not (args.candidate and args.candidate_recover)
@@ -1178,7 +1295,9 @@ def supervise(args):
         result["command"] = command
         with (args.run / "stdout.log").open("xb") as stdout, (args.run / "stderr.log").open("xb") as stderr:
             process = subprocess.Popen(command, cwd=args.run, env=env, stdin=subprocess.DEVNULL,
-                                       stdout=stdout, stderr=stderr, creationflags=4)
+                                       stdout=subprocess.PIPE if generation_policy else stdout,
+                                       stderr=subprocess.PIPE if generation_policy else stderr, creationflags=4)
+            generation_logs = bounded_generation_logs(process, stdout, stderr) if generation_policy else None
             job.attach_and_resume(process)
             phases = ("scan", "imports", "reference", "cold", "gradient", "reader", "final") if launch is None else (
                 "scan", "imports", "candidate-recovery" if recovery else "heldout-inputs" if heldout_limit else "native" if native_limit is not None
@@ -1194,6 +1313,9 @@ def supervise(args):
                 peak = 0
                 path = args.run / (stage + ".json")
                 while True:
+                    require(generation_logs is None or not generation_logs[0].is_set(),
+                            "generation diagnostic byte limit exceeded")
+                    generation_supervisor_bytes(args.run, generation_policy, stamp)
                     class Members(ctypes.Structure):
                         _fields_ = [("assigned", wintypes.DWORD), ("count", wintypes.DWORD),
                                     ("ids", ctypes.c_size_t * 16)]
@@ -1264,6 +1386,12 @@ def supervise(args):
                     require(process.poll() is None, f"owned process exited before {stage}")
                     time.sleep(.01 if watchdog is not None else .05)
             require(process.wait(timeout=3) == 0, "worker shutdown failed")
+            if generation_logs is not None:
+                for thread in generation_logs[1]:
+                    thread.join(timeout=2)
+                require(not any(thread.is_alive() for thread in generation_logs[1])
+                        and not generation_logs[0].is_set(), "generation diagnostic drain failed")
+                generation_supervisor_bytes(args.run, generation_policy, stamp)
         if recovery:
             require(recovery_deadline is not None and time.perf_counter_ns() < recovery_deadline,
                     "candidate recovery expired before publication")
@@ -1316,8 +1444,10 @@ def supervise(args):
         finally:
             bootstrap.stack.close()
             result["total_seconds"] = time.monotonic() - start
-            (args.run / "receipt.json").write_text(json.dumps(result, sort_keys=True, indent=2),
-                                                   encoding="utf-8")
+            raw_receipt = json.dumps(result, sort_keys=True, indent=2).encode("utf-8")
+            require(generation_policy is None or len(raw_receipt) <= 4 * 2**20,
+                    "generation final receipt exceeds reserved bound")
+            (args.run / "receipt.json").write_bytes(raw_receipt)
     print(json.dumps({key: result[key] for key in ("status", "total_seconds", "profile_sha256")}))
 
 

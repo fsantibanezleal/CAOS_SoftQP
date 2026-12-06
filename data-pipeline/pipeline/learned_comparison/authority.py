@@ -121,7 +121,7 @@ def _require_generator_scope(scope, slot, *, profile_sha256=None):
     raw = _worker_policy(scope.custody, scope.request_sha256, profile_sha256=profile_sha256)
     c.ensure(c.digest(raw) == scope.policy_sha256, "governed generator launch policy changed")
     policy = _json(raw)
-    c.ensure(policy.get("schema") == "softqp.r4.generate-source-policy/1"
+    c.ensure(policy.get("schema") == "softqp.r4.generate-source-policy/2"
              and c.canonical_bytes(policy.get("slot")) == c.canonical_bytes(slot_record),
              "owned generator launch policy grants a different slot")
 

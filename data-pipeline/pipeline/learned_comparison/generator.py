@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, replace
@@ -18,6 +18,7 @@ import numpy as np
 from . import authority as i1
 from . import contracts as c
 from . import stream_inputs as stream
+from . import generation_budget as storage
 from .authority import (
     ApprovalTrust,
     I1Authority,
@@ -558,6 +559,7 @@ def generate_registered_unit(slot, *, context, protocol_ref, authority=None):
         raise TypeError("generation requires a validated SourceSlot")
     if type(authority) is not I1Authority or not authority.allows("generate-source"):
         raise RegistrationUnavailable("independently authenticated I1 source, runtime lock and registration unavailable")
+    storage.active(required=True).check()
     unit = _construct_unit(slot, fixture=False, authority=authority, context=context, protocol_ref=protocol_ref)
     _REGISTERED_UNITS[unit] = (authority, unit.numeric_identity())
     return unit
@@ -648,6 +650,7 @@ def write_registered_unit(unit, *, context, protocol_ref, authority=None, direct
         raise RegistrationUnavailable("scientific writing requires an admitted scientific source")
     require_i1(authority, "generate-source", context=context, protocol_ref=protocol_ref,
                generator_slot=_slot_key(unit.slot))
+    storage.active(required=True).check()
     return _write_unit(unit, context=context, protocol_ref=protocol_ref, directory=directory)
 
 
@@ -702,42 +705,16 @@ def dispatch_registered_request(raw: bytes, custody) -> dict:
     request = _shape(_json(raw), {"schema", "slot"}, "invalid registered generator request")
     _shape(policy, {
         "schema", "slot", "approval", "product_root", "engine_root", "design_root", "output_root",
-        "locks", "protocol",
+        "locks", "protocol", "artifact_roots", "max_artifact_bytes", "supervisor_root", "supervisor_allowance_bytes",
     }, "invalid governed generator launch policy")
     c.ensure(request["schema"] == "softqp.r4.generate-source-request/1"
-             and policy["schema"] == "softqp.r4.generate-source-policy/1", "unknown generator dispatch schema")
+             and policy["schema"] == "softqp.r4.generate-source-policy/2", "unknown generator dispatch schema")
     slot = SourceSlot(**_shape(request["slot"], _SLOT_KEYS, "invalid generator request slot"))
     approved_slot = SourceSlot(**_shape(policy["slot"], _SLOT_KEYS, "invalid governed generator slot"))
     c.ensure(slot == approved_slot, "generator request slot was not independently approved")
-    trust, context, protocol_ref = _dispatch_context(policy)
-    scope = _GeneratorWorkerScope(custody, request_sha256, policy_sha256, _slot_key(slot))
-    approval = load_i1_authority(trust=trust, context=context, protocol_ref=protocol_ref, generator_scope=scope)
-    destination = context.root / slot.source_id
-    c.ensure(not destination.exists() and not destination.is_symlink(), "registered source output already exists")
-    unit = generate_registered_unit(slot, context=context, protocol_ref=protocol_ref, authority=approval)
-    problem_hashes, source_records = _unit_hashes(unit)
-    publish_context = replace(context, problem_hashes=problem_hashes, source_records=source_records)
-    _require_generator_scope(scope, _slot_key(slot))
-    destination.mkdir()
-    try:
-        source_ref, frame_refs = write_registered_unit(
-            unit, context=publish_context, protocol_ref=protocol_ref, authority=approval, directory=slot.source_id,
-        )
-    except Exception:
-        # A partial publication stays available for diagnosis and cannot be
-        # mistaken for a completed source receipt or overwritten by a retry.
-        try:
-            destination.rmdir()
-        except OSError:
-            pass
-        raise
-    return {
-        "schema": "softqp.r4.generate-source-result/1", "request_sha256": request_sha256,
-        "policy_sha256": policy_sha256, "slot": request["slot"],
-        "protocol_sha256": context.protocol_sha256, "registration_sha256": context.registration_sha256,
-        "generator_sha256": context.generator_sha256, "source": source_ref, "frames": list(frame_refs),
-        "problem_hashes": problem_hashes, "source_records": source_records,
-    }
+    raise RegistrationUnavailable(
+        "scientific source dispatch requires the durable campaign frontier, including one-slot campaigns"
+    )
 
 
 def _write_unit(unit, *, context, protocol_ref, directory):
@@ -766,7 +743,8 @@ def _write_unit(unit, *, context, protocol_ref, directory):
     source_path = output_path(source_id)
     first = unit.problem(0)
     document = stream.stream_document(stream.SOURCE, source_id, stream.factor_source(first), context, protocol_ref)
-    source = stream.write_stream_artifact(document, source_path, context)
+    with storage.writing(context.root / source_path, len(c.canonical_bytes(document))):
+        source = stream.write_stream_artifact(document, source_path, context)
     source_ref = dict(kind=stream.SOURCE, artifact_id=source_id, path=source_path, sha256=source.raw_sha256)
     child = replace(context, catalog={**context.catalog, source_id: source_ref})
     frame_refs = []
@@ -775,17 +753,38 @@ def _write_unit(unit, *, context, protocol_ref, directory):
         path = output_path(artifact_id)
         payload = stream.factor_frame(first if frame == 0 else unit.problem(frame), source_ref)
         document = stream.stream_document(stream.FRAME, artifact_id, payload, child, protocol_ref)
-        artifact = stream.write_stream_artifact(document, path, child)
+        with storage.writing(context.root / path, len(c.canonical_bytes(document))):
+            artifact = stream.write_stream_artifact(document, path, child)
         frame_refs.append(dict(kind=stream.FRAME, artifact_id=artifact_id, path=path, sha256=artifact.raw_sha256))
     return source_ref, tuple(frame_refs)
 
 
 _CAMPAIGN_REQUEST = "softqp.r4.generate-campaign-request/1"
-_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/1"
+_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/2"
 _CAMPAIGN_PLAN = "softqp.r4.generate-campaign-plan/1"
 _CAMPAIGN_FRONTIER = "softqp.r4.generate-campaign-frontier/1"
 _CAMPAIGN_ROW = "softqp.r4.generate-campaign-row/1"
-_SHARED_POLICY = ("approval", "product_root", "engine_root", "design_root", "output_root", "locks", "protocol")
+_SHARED_POLICY = ("approval", "product_root", "engine_root", "design_root", "output_root", "locks", "protocol",
+                  "artifact_roots", "max_artifact_bytes", "supervisor_root", "supervisor_allowance_bytes")
+
+
+def _storage_budget(policy, context, frontier=None):
+    c.ensure(type(policy["max_artifact_bytes"]) is int and policy["max_artifact_bytes"] == storage.LIMIT,
+             "scientific generation requires the fixed 8 GiB artifact cap")
+    c.ensure(type(policy["artifact_roots"]) is list and policy["artifact_roots"],
+             "scientific generation requires independently pinned artifact roots")
+    c.ensure(type(policy["supervisor_allowance_bytes"]) is int
+             and policy["supervisor_allowance_bytes"] == storage.SUPERVISOR_ALLOWANCE,
+             "scientific generation requires the fixed supervisor storage reservation")
+    import sys
+
+    runtime = Path(np.__file__).resolve().parents[3]
+    return storage.GenerationBudget(
+        policy["artifact_roots"], output=context.root, frontier=frontier,
+        protected=(*context.forbidden_roots, Path(sys.prefix), Path(sys.base_prefix), runtime,
+                   Path(policy["supervisor_root"])),
+        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE,
+    )
 
 
 def _win_kernel():
@@ -849,8 +848,19 @@ def _durable_move(source, target, *, overwrite=False):
 
 
 def _durable_write(path, raw, *, overwrite=False):
+    with storage.writing(path, len(raw)):
+        _durable_write_bytes(path, raw, overwrite=overwrite)
+
+
+def _durable_write_bytes(path, raw, *, overwrite=False):
     c._refuse_reparse(path)
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-", delete=False) as handle:
+    budget = storage.active()
+    frontier = budget is not None and path == budget.frontier
+    pending_path = budget.pending_frontier if frontier else None
+    handle_context = pending_path.open("xb") if frontier else tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=".pending-", delete=False,
+    )
+    with handle_context as handle:
         pending = Path(handle.name)
         try:
             handle.write(raw)
@@ -915,7 +925,7 @@ def _campaign_frontier(path, expected, plan_sha256, count):
 def _campaign_entry(shared, slot):
     record = dict(zip(_SLOT_KEYS, _slot_key(slot), strict=True))
     request = c.canonical_bytes({"schema": "softqp.r4.generate-source-request/1", "slot": record})
-    policy = c.canonical_bytes({**shared, "schema": "softqp.r4.generate-source-policy/1", "slot": record})
+    policy = c.canonical_bytes({**shared, "schema": "softqp.r4.generate-source-policy/2", "slot": record})
     return {"slot": record, "request_sha256": c.digest(request), "policy_sha256": c.digest(policy)}, request, policy
 
 
@@ -1021,8 +1031,12 @@ def _release_committed_stage(stage, protocol_ref, result):
     refs = (protocol_ref, result["source"], *result["frames"])
     paths = [c.safe_path(stage, ref["path"], must_exist=True) for ref in refs]
     parents = {ancestor for path in paths for ancestor in path.parents if ancestor.is_relative_to(stage)}
-    for path in paths:
-        path.unlink()
+    budget = storage.active()
+    if budget is not None:
+        budget.remove(paths)
+    else:
+        for path in paths:
+            path.unlink()
     for path in sorted(parents, key=lambda parent: len(parent.parts), reverse=True):
         path.rmdir()
 
@@ -1042,7 +1056,19 @@ def _read_committed_row(context, protocol_ref, journal, plan_sha256, predecessor
 
 
 def _run_campaign(context, protocol_ref, *, plan_sha256, slots, entries, frontier_path,
-                  expected_frontier_sha256, end, max_wall_seconds, authorize):
+                  expected_frontier_sha256, end, max_wall_seconds, authorize, budget=None):
+    c.ensure(context.allow_fixture or budget is not None,
+             "scientific campaign requires aggregate storage admission")
+    with budget.scope() if budget is not None else nullcontext():
+        return _run_accounted_campaign(
+            context, protocol_ref, plan_sha256=plan_sha256, slots=slots, entries=entries,
+            frontier_path=frontier_path, expected_frontier_sha256=expected_frontier_sha256,
+            end=end, max_wall_seconds=max_wall_seconds, authorize=authorize,
+        )
+
+
+def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entries, frontier_path,
+                             expected_frontier_sha256, end, max_wall_seconds, authorize):
     started = monotonic()
 
     def check_time():
@@ -1213,4 +1239,5 @@ def dispatch_registered_campaign(raw: bytes, custody) -> dict:
         context, protocol_ref, plan_sha256=plan_sha256, slots=slots, entries=entries,
         frontier_path=frontier_path, expected_frontier_sha256=frontier["sha256"],
         end=policy["end"], max_wall_seconds=policy["max_wall_seconds"], authorize=authorize,
+        budget=_storage_budget(policy, context, frontier_path),
     )
