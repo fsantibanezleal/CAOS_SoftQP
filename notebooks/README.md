@@ -17,13 +17,13 @@ The runner selects the ordinary external `.venv-lessons` runtime. Setup also man
 
 ### Learned initialization exercises
 
-The two initializer pairs also require a separate Windows AMD64 CPython 3.12 environment named `.venv-notebooks-current`. The [educational CPU lock](requirements-educational-cpu.txt) pins the public SoftQP 0.3.0 SDK, the native backends, Torch 2.15.0+cpu, PyTorch Geometric 2.8.1 and their dependencies. In this PowerShell example, set `$python312` to the direct executable of your native CPython 3.12 installation. `CAOS_VENVS_ROOT` and `CAOS_TEMP_ROOT` name existing absolute external folders.
+The two initializer pairs also require a separate Windows AMD64 CPython 3.12 environment named `.venv-notebooks-current`. The [educational CPU wheel lock](educational-cpu.lock) pins the public SoftQP 0.3.0 SDK, the native backends, Torch 2.15.0+cpu, PyTorch Geometric 2.8.1 and their dependencies by exact wheel URL and SHA-256. Installation checks these hashes and the worker independently checks the versions it imports. In this PowerShell example, set `$python312` to the direct executable of your native CPython 3.12 installation. `CAOS_VENVS_ROOT` and `CAOS_TEMP_ROOT` name existing absolute external folders.
 
 ```powershell
 $teachingRuntime = Join-Path $env:CAOS_VENVS_ROOT 'softqp/.venv-notebooks-current'
 & $python312 -m venv $teachingRuntime
 $env:SOFTQP_EDUCATIONAL_PYTHON = Join-Path $teachingRuntime 'Scripts/python.exe'
-& $env:SOFTQP_EDUCATIONAL_PYTHON -m pip install --require-hashes --no-deps -r notebooks/requirements-educational-cpu.txt
+& $env:SOFTQP_EDUCATIONAL_PYTHON -m pip install --require-hashes --no-deps -r notebooks/educational-cpu.lock
 & $env:SOFTQP_EDUCATIONAL_PYTHON -m pip check
 python scripts/run_notebooks.py --check --tmp $env:CAOS_TEMP_ROOT
 ```

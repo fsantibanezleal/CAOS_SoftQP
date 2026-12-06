@@ -98,3 +98,43 @@ These records are exchanged by the runtime together with independently pinned so
 | Candidate export | `softqp.r4.candidate-export/1`, schema 1.0.0 | [schema](schemas/softqp-candidate-export.schema.json), [excluded example](examples/softqp-candidate-export-fixture.json) | `_stage_export` derives and validates complete status, diagnostic, startup and amortization references plus both matched hypotheses, then verifies exact readback before final publication. | [Typed candidate controls](../../tests/test_candidate_contract_schemas.py), `test_adversarial_candidate_index_preserves_undefined_and_fixture_boundaries` and `test_adversarial_schema_cannot_swap_nested_bootstrap_hypothesis`; [owned candidate integration](../../tests/test_candidate_runtime.py). | Incomplete matched evidence keeps null estimates and intervals. Matrix, diagnostics and timing completeness remain distinct. An excluded fixture cannot declare scientific qualification. Legacy excluded observations without the complete startup group remain unqualified. |
 
 The two candidate boundaries are specified in [the contract design](../design/features/method-extension/candidate-contracts.md). The export example preserves the exact R3 bytes with SHA-256 `19ed80d790c1cb0e3deae5beff0e0014ca949bd96f653e4fb5b23c3cd1f45391`. Shape validation is independently exercised on all 420 recorded R3/R4 receipts and both exports. This admits serialization and refusal behavior; it does not grant registration, model qualification or an experimental outcome.
+
+## Contract inventory
+
+The notebook coverage checker reads this index. Paths are relative to the product checkout.
+The tables above retain the wire discriminators and authoring information for each boundary.
+
+| id | version | schema |
+| --- | --- | --- |
+| candidate-export | 1.0.0 | `docs/contracts/schemas/softqp-candidate-export.schema.json` |
+| candidate-trial-receipt | 2.0.0 | `docs/contracts/schemas/softqp-candidate-trial-receipt.schema.json` |
+| learning-calibration | 1.0.0 | `docs/contracts/schemas/softqp-learning-calibration.schema.json` |
+| learning-checkpoint | 1.0.0 | `docs/contracts/schemas/softqp-learning-checkpoint.schema.json` |
+| learning-dataset | 1.0.0 | `docs/contracts/schemas/softqp-learning-dataset.schema.json` |
+| learning-evaluation | 1.0.0 | `docs/contracts/schemas/softqp-learning-evaluation.schema.json` |
+| learning-evaluation-model-bundle | 1.0.0 | `docs/contracts/schemas/softqp-learning-evaluation-model-bundle.schema.json` |
+| learning-evaluation-model-failure | 1.0.0 | `docs/contracts/schemas/softqp-learning-evaluation-model-failure.schema.json` |
+| learning-evaluation-model-roster | 1.0.0 | `docs/contracts/schemas/softqp-learning-evaluation-model-roster.schema.json` |
+| learning-export-index | 1.0.0 | `docs/contracts/schemas/softqp-learning-export-index.schema.json` |
+| learning-feature-stream | 2.0.0 | `docs/contracts/schemas/softqp-learning-feature-stream.schema.json` |
+| learning-features | 1.0.0 | `docs/contracts/schemas/softqp-learning-features.schema.json` |
+| learning-frozen-inference | 1.0.0 | `docs/contracts/schemas/softqp-learning-frozen-inference.schema.json` |
+| learning-heldout-trial-receipt | 1.0.0 | `docs/contracts/schemas/softqp-learning-heldout-trial-receipt.schema.json` |
+| learning-inference-preprocessing | 1.0.0 | `docs/contracts/schemas/softqp-learning-inference-preprocessing.schema.json` |
+| learning-labels | 1.0.0 | `docs/contracts/schemas/softqp-learning-labels.schema.json` |
+| learning-method-result | 1.0.0 | `docs/contracts/schemas/softqp-learning-method-result.schema.json` |
+| learning-native-run | 1.0.0 | `docs/contracts/schemas/softqp-learning-native-run.schema.json` |
+| learning-problem | 1.0.0 | `docs/contracts/schemas/softqp-learning-problem.schema.json` |
+| learning-protocol | 1.0.0 | `docs/contracts/schemas/softqp-learning-protocol.schema.json` |
+| learning-split | 1.0.0 | `docs/contracts/schemas/softqp-learning-split.schema.json` |
+| learning-stream-calibration | 1.0.0 | `docs/contracts/schemas/softqp-learning-stream-calibration.schema.json` |
+| learning-stream-checkpoint | 2.0.0 | `docs/contracts/schemas/softqp-learning-stream-checkpoint.schema.json` |
+| learning-stream-frame | 2.0.0 | `docs/contracts/schemas/softqp-learning-stream-frame.schema.json` |
+| learning-stream-labels | 2.0.0 | `docs/contracts/schemas/softqp-learning-stream-labels.schema.json` |
+| learning-stream-source | 2.0.0 | `docs/contracts/schemas/softqp-learning-stream-source.schema.json` |
+| learning-training-run | 1.0.0 | `docs/contracts/schemas/softqp-learning-training-run.schema.json` |
+| test-input-projection | 1.0.0 | `docs/contracts/schemas/softqp-test-input-projection.schema.json` |
+| test-native-attempt | 2.0.0 | `docs/contracts/schemas/softqp-test-native-attempt.schema.json` |
+| test-native-proof | 2.0.0 | `docs/contracts/schemas/softqp-test-native-proof.schema.json` |
+| test-native-run | 2.0.0 | `docs/contracts/schemas/softqp-test-native-run.schema.json` |
+| test-slot-index | 1.0.0 | `docs/contracts/schemas/softqp-test-slot-index.schema.json` |
