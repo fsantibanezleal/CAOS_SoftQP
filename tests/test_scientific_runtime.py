@@ -264,7 +264,7 @@ def test_campaign_bounds_binds_independent_plan_and_resumed_prefix(tmp_path):
     frontier = ref("frontier.json", {"schema": "softqp.r4.generate-campaign-frontier/1",
                                       "plan_sha256": plan["sha256"], "next": 1})
     raw = {"schema": "softqp.r4.generate-campaign-request/1", "plan_sha256": plan["sha256"]}
-    policy = {"schema": "softqp.r4.generate-campaign-policy/2", "approval": {"root": str(tmp_path)},
+    policy = {"schema": "softqp.r4.generate-campaign-policy/3", "approval": {"root": str(tmp_path)},
               "plan": plan, "frontier": frontier, "end": 3, "max_wall_seconds": 90}
     args = SimpleNamespace(expected_profile_sha256=profile_sha)
     assert VERIFY["campaign_bounds"](args, (json.dumps(raw), json.dumps(policy)))[:3] == (1, 3, 90)
