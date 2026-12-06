@@ -8,6 +8,7 @@ import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, replace
 import os
+import sys
 from pathlib import Path
 import tempfile
 from time import monotonic
@@ -586,8 +587,8 @@ def _fail_invocation(invocation,error):
 
 
 def _check_invocation(invocation,phase="check"):
-    state=_invocation_state(invocation)
     try:
+        state=_invocation_state(invocation)
         b=state.budget; b._healthy(); b._require_live()
         c.ensure(state.failed is None and b._scope_epoch is state.epoch,
                  "source invocation failed or scope epoch changed")
@@ -597,7 +598,10 @@ def _check_invocation(invocation,phase="check"):
             state.checker()
         else:
             bound=i1.check_source_invocation(invocation,phase=phase)
-            c.ensure(bound.callback is state.callback and bound.budget is b and bound.scope_epoch is state.epoch,
+            c.ensure(bound.callback is state.callback and bound.budget is b and bound.scope_epoch is state.epoch
+                     and bound.ordinal==state.ordinal and bound.slot==_slot_key(state.slot)
+                     and bound.plan_sha256==state.plan and bound.context is state.context
+                     and bound.protocol_ref==state.protocol,
                      "registered source invocation binding changed")
         if phase!="check":
             before,after=_INVOCATION_PHASES[phase]
@@ -606,7 +610,10 @@ def _check_invocation(invocation,phase="check"):
                 state.status=after
         return state
     except BaseException as error:
-        _fail_invocation(invocation,error); raise
+        _fail_invocation(invocation,error)
+        b=storage.active()
+        if isinstance(b,GenerationBudget3):b._fail(error)
+        raise
 
 
 @contextmanager
@@ -703,7 +710,13 @@ def _run_invocation(invocation,slot,ordinal):
         _fail_invocation(invocation,error); raise
     finally:
         if token is not None: variable.reset(token)
-        if entered: b._leave_construction(invocation)
+        if entered:
+            original=sys.exception()
+            try:b._leave_construction(invocation)
+            except BaseException as error:
+                _fail_invocation(invocation,error)
+                if original is not None:original.add_note("source construction close also failed: "+str(error))
+                else:raise
 
 
 @contextmanager
@@ -1470,7 +1483,13 @@ def dispatch_registered_campaign(raw: bytes, custody) -> dict:
             def make_unit():
                 return generate_registered_unit(slot, context=context, protocol_ref=protocol_ref, authority=authority)
 
-            yield make_unit, check_active
+            invocation=i1.issue_source_invocation(authority,context=context,protocol_ref=protocol_ref,
+                callback=make_unit,budget=storage.active(required=True),ordinal=ordinal,
+                slot=_slot_key(slot),plan_sha256=plan_sha256)
+            try:
+                yield invocation
+            finally:
+                i1.close_source_invocation(invocation)
 
     return _run_campaign(
         context, protocol_ref, plan_sha256=plan_sha256, slots=slots, entries=entries,

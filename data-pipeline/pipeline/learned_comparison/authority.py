@@ -497,3 +497,98 @@ def claim_generator_draw(authority, *, context, protocol_ref, generator_slot):
     identity = (id(scope.custody), scope.request_sha256)
     c.ensure(identity not in _GENERATOR_DRAWS, "owned generator request already consumed its scientific draw")
     _GENERATOR_DRAWS.add(identity)
+
+
+class SourceInvocation:
+    """Opaque issued process-local identity; construction alone grants nothing."""
+    __slots__=("__weakref__",)
+
+
+@dataclass(frozen=True)
+class _SourceBinding:
+    authority: object
+    context: object
+    protocol_bytes: bytes
+    callback: object
+    budget: object
+    scope_epoch: object
+    ordinal: int
+    slot: tuple
+    plan_sha256: str
+    worker: object
+    token: object
+    receipt: tuple
+
+    @property
+    def protocol_ref(self):
+        return c.strict_loads(self.protocol_bytes)
+
+
+_SOURCE_INVOCATIONS=WeakKeyDictionary()
+_SOURCE_FAILURES=WeakKeyDictionary()
+
+
+def _source_arguments(binding):
+    return dict(callback=binding.callback,budget=binding.budget,scope_epoch=binding.scope_epoch,
+                ordinal=binding.ordinal,slot=binding.slot)
+
+
+def issue_source_invocation(authority,*,context,protocol_ref,callback,budget,ordinal,slot,plan_sha256):
+    approval=_ISSUED.get(authority) if type(authority) is I1Authority else None
+    c.ensure(approval is not None and not approval.trust.fixture_only
+             and type(approval.generator_scope) is _GeneratorWorkerScope
+             and type(ordinal) is int and 0<=ordinal<5040 and _hex(plan_sha256),
+             "real issued source authority is required for invocation")
+    require_i1(authority,"generate-source",context=context,protocol_ref=protocol_ref,generator_slot=slot)
+    scope=approval.generator_scope
+    c.ensure(scope.slot==slot and callable(callback),"source invocation authority slot differs")
+    worker=_campaign_worker()
+    token=worker.bind_source_construction(scope.custody,request_sha256=scope.request_sha256,
+        source_file=_GENERATOR_FILE,profile_sha256=approval.runtime["profile_sha256"],ordinal=ordinal,
+        plan_sha256=plan_sha256,slot=slot,callback=callback,budget=budget,scope_epoch=budget._scope_epoch)
+    receipt=worker.check_source_construction(token,phase="check",callback=callback,budget=budget,
+                                            scope_epoch=budget._scope_epoch,ordinal=ordinal,slot=slot)
+    c.ensure(type(receipt) is tuple and len(receipt)==10 and receipt[2:8]==(
+        ordinal,slot,scope.request_sha256,scope.policy_sha256,plan_sha256,approval.runtime["profile_sha256"]),
+        "actual guardian construction binding differs")
+    invocation=SourceInvocation()
+    _SOURCE_INVOCATIONS[invocation]=_SourceBinding(authority,context,c.canonical_bytes(protocol_ref),callback,
+        budget,budget._scope_epoch,ordinal,slot,plan_sha256,worker,token,receipt)
+    return invocation
+
+
+def fail_source_invocation(invocation):
+    binding=_SOURCE_INVOCATIONS.get(invocation) if type(invocation) is SourceInvocation else None
+    if binding is None:return
+    _SOURCE_FAILURES[invocation]=True
+    try:binding.worker.check_source_construction(binding.token,phase="fail",**_source_arguments(binding))
+    except (ValueError,RuntimeError,AttributeError,TypeError):pass  # Cleanup cannot revive permission.
+
+
+def check_source_invocation(invocation,*,phase="check"):
+    binding=_SOURCE_INVOCATIONS.get(invocation) if type(invocation) is SourceInvocation else None
+    c.ensure(binding is not None,"unissued registered source invocation")
+    try:
+        c.ensure(invocation not in _SOURCE_FAILURES and _campaign_worker() is binding.worker,
+                 "registered source invocation failed or worker changed")
+        binding.budget._healthy();binding.budget._require_live()
+        c.ensure(binding.scope_epoch is binding.budget._scope_epoch,"registered invocation epoch changed")
+        require_i1(binding.authority,"generate-source",context=binding.context,
+                   protocol_ref=binding.protocol_ref,generator_slot=binding.slot)
+        observed=binding.worker.check_source_construction(binding.token,phase=phase,**_source_arguments(binding))
+        c.ensure(observed==binding.receipt,"live guardian construction receipt changed")
+        return binding
+    except BaseException:
+        fail_source_invocation(invocation)
+        raise
+
+
+def close_source_invocation(invocation):
+    binding=_SOURCE_INVOCATIONS.pop(invocation,None)
+    _SOURCE_FAILURES.pop(invocation,None)
+    if binding is None:return
+    original=sys.exception()
+    try:binding.worker.check_source_construction(binding.token,phase="close",**_source_arguments(binding))
+    except BaseException as error:
+        if original is not None:original.add_note("source invocation close also failed: "+str(error))
+        else:raise

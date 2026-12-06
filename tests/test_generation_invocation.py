@@ -109,3 +109,106 @@ def test_actual_accounted_campaign_trace_preserves_acceptance_and_no_redraw(tmp_
     observed.clear()
     assert f.run()==result and f.draws==[0]
     assert observed==['admission','final']
+
+
+def guardian_harness(tmp_path,monkeypatch,action):
+    """Actual dispatcher/guardian; owned-job and boot-held identity are EXCLUDED harness substitutes."""
+    import runpy,sys,subprocess,time
+    from hashlib import sha256
+    product=Path(__file__).resolve().parents[1]
+    execute=runpy.run_path(str(product/'environments/method-extension-scientific/verify.py'))['dispatch_registered']
+    namespace=execute.__globals__
+    monkeypatch.setitem(namespace,'require_owned_job',lambda:None)
+    root=tmp_path/'worker-artifacts';root.mkdir()
+    gov=tmp_path/'governance';gov.mkdir();run=tmp_path/'markers';run.mkdir()
+    profile='a'*64;slot=g.SourceSlot('N01',0,'train',0)
+    entry,request,slot_policy=g._campaign_entry({},slot)
+    def put(name,value):
+        raw=c.canonical_bytes(value);(gov/name).write_bytes(raw)
+        return dict(path=name,sha256=c.digest(raw))
+    plan=put('plan.json',dict(schema=g._CAMPAIGN_PLAN,profile_sha256=profile,entries=[entry]))
+    frontier=put('frontier.json',dict(schema=g._CAMPAIGN_FRONTIER,plan_sha256=plan['sha256'],next=0))
+    raw=c.canonical_bytes(dict(schema=g._CAMPAIGN_REQUEST,plan_sha256=plan['sha256']))
+    policy=c.canonical_bytes(dict(schema=g._CAMPAIGN_POLICY,approval=dict(root=str(gov)),plan=plan,
+                                 frontier=frontier,end=1,max_wall_seconds=60))
+    args=SimpleNamespace(source=product,campaign=True,expected_profile_sha256=profile,
+                         expected_request_sha256=c.digest(raw),run=run)
+    stamp=dict(source_head=subprocess.check_output(['git','-C',str(product),'rev-parse','HEAD'],text=True).strip())
+    held=SimpleNamespace(identify=lambda path:('source','data-pipeline/pipeline/learned_comparison/generator.py',path))
+    (run/'slot-00000-ack.json').write_bytes(c.canonical_bytes(dict(ordinal=0,request_sha256=c.digest(request),
+                                                       deadline_monotonic_ns=time.monotonic_ns()+29*10**9)))
+    budget=GenerationBudget3([root],output=root,protected=[gov,run])
+    def dispatch(received,custody):
+        assert received==raw
+        worker=sys.modules['softqp_runtime_custody']
+        callback=lambda:None
+        with worker.activate_generator_slot(custody,request_sha256=c.digest(raw),source_file=g._GENERATOR_FILE,
+                                             slot_request=request,slot_policy=slot_policy,ordinal=0) as child:
+            arguments=dict(request_sha256=c.digest(request),source_file=g._GENERATOR_FILE,profile_sha256=profile,
+                           ordinal=0,plan_sha256=plan['sha256'],slot=g._slot_key(slot),callback=callback,
+                           budget=budget,scope_epoch=budget._scope_epoch)
+            action(worker,child,arguments)
+        return dict(excluded_guardian_harness=True)
+    monkeypatch.setattr(g,'dispatch_registered_campaign',dispatch)
+    with budget.scope():
+        result=execute(args,stamp,held,raw,policy,[])
+    assert 'softqp_runtime_custody' not in sys.modules
+    assert budget.opened_count==budget.closed_count
+    return result
+
+
+def test_actual_guardian_issued_binding_uses_own_ordinal(tmp_path,monkeypatch):
+    def action(worker,child,args):
+        token=worker.bind_source_construction(child,**args)
+        check={name:args[name] for name in ('callback','budget','scope_epoch','ordinal','slot')}
+        first=worker.check_source_construction(token,phase='check',**check)
+        assert first==worker.check_source_construction(token,phase='check',**check)
+        for phase in ('arm','enter','attempt','audit','constructed','finish'):
+            assert worker.check_source_construction(token,phase=phase,**check)==first
+        worker.check_source_construction(token,phase='close',**check)
+    assert guardian_harness(tmp_path,monkeypatch,action)['excluded_guardian_harness']
+
+
+@pytest.mark.parametrize('attack',['ordinal','second-bind','phase','callback','closed','caught-forged'])
+def test_adversarial_actual_guardian_control_errors_are_sticky(tmp_path,monkeypatch,attack):
+    def action(worker,child,args):
+        if attack=='ordinal':
+            worker.bind_source_construction(child,**{**args,'ordinal':1})
+            return
+        token=worker.bind_source_construction(child,**args)
+        check={name:args[name] for name in ('callback','budget','scope_epoch','ordinal','slot')}
+        if attack=='second-bind':worker.bind_source_construction(child,**args)
+        if attack=='phase':worker.check_source_construction(token,phase='audit',**check)
+        if attack=='callback':worker.check_source_construction(token,phase='check',**{**check,'callback':lambda:None})
+        if attack=='closed':
+            worker.check_source_construction(token,phase='close',**check)
+            worker.check_source_construction(token,phase='check',**check)
+        if attack=='caught-forged':
+            with pytest.raises(ValueError):worker.check_source_construction(object(),phase='check',**check)
+            # Catching the invalid token cannot let the enclosing slot succeed.
+    with pytest.raises(ValueError):guardian_harness(tmp_path,monkeypatch,action)
+
+
+def test_excluded_actual_authority_adapter_binds_and_retires_guardian_token(tmp_path,monkeypatch):
+    from pipeline.learned_comparison import authority as a
+    def action(worker,child,args):
+        holder=a.I1Authority();context=object();protocol={'fixture':'EXCLUDED adapter harness'}
+        policy=worker.read_active_policy(child,operation='generate-source',request_sha256=args['request_sha256'],
+                                        source_file=g._GENERATOR_FILE,profile_sha256=args['profile_sha256'])
+        scope=a._GeneratorWorkerScope(child,args['request_sha256'],c.digest(policy),args['slot'])
+        fake=SimpleNamespace(trust=SimpleNamespace(fixture_only=False),generator_scope=scope,
+                             runtime={'profile_sha256':args['profile_sha256']})
+        monkeypatch.setattr(a,'_ISSUED',{holder:fake})
+        # Explicitly substitutes approval for an API harness, NEVER actual I1.
+        monkeypatch.setattr(a,'require_i1',lambda authority,*p,**k:c.ensure(authority is holder,'foreign harness holder'))
+        monkeypatch.setattr(a,'_campaign_worker',lambda:worker)
+        issued=a.issue_source_invocation(holder,context=context,protocol_ref=protocol,callback=args['callback'],
+                    budget=args['budget'],ordinal=0,slot=args['slot'],plan_sha256=args['plan_sha256'])
+        bound=a.check_source_invocation(issued)
+        assert bound.callback is args['callback'] and bound.protocol_ref==protocol
+        for phase in ('arm','enter','attempt','audit','constructed','finish'):
+            assert a.check_source_invocation(issued,phase=phase) is bound
+        a.close_source_invocation(issued)
+        assert issued not in a._SOURCE_INVOCATIONS
+        with pytest.raises(c.ContractError):a.check_source_invocation(issued)
+    assert guardian_harness(tmp_path,monkeypatch,action)['excluded_guardian_harness']
