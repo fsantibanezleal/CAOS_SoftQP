@@ -21,9 +21,9 @@ def _isolated_sites():
 if __name__ == "__main__" and sys.flags.isolated and sys.flags.no_site:
     sys.path.append(str(_isolated_sites()))
 
-import numpy as np
-from scipy import sparse
-from softqp.problem import Penalty, Problem
+import numpy as np  # noqa: E402 - admitted venv path is added before imports
+from scipy import sparse  # noqa: E402 - admitted venv path is added before imports
+from softqp.problem import Penalty, Problem  # noqa: E402 - admitted venv path is added before imports
 
 
 def signed_row_example(target, lower, upper):
@@ -129,12 +129,14 @@ def _fit(method, prepare):
     if method == "osqp":
         normalizer = Normalizer.fit(train)
         model = L2WSHead(2, 3, 41001)
-        loss = lambda model, frame: frame.loss(model, normalizer)
+        def loss(model, frame):
+            return frame.loss(model, normalizer)
     else:
         normalizer = None
         statistics = fit_classes(train)
         model = ActiveSetGNN(41001, statistics.positive_prior)
-        loss = lambda model, frame: frame.loss(model, statistics)
+        def loss(model, frame):
+            return frame.loss(model, statistics)
 
     trainer = HeadTrainer(model, train, validation, loss, source_sha256=source)
     for _ in range(14):

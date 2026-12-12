@@ -412,7 +412,8 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
                     and callable(callback),"construction differs from actual ordered worker slot")
             require(type(budget) is generator.GenerationBudget3 and generator.storage.active() is budget,
                     "construction requires the actual policy3 budget")
-            budget._healthy();budget._require_live()
+            budget._healthy()
+            budget._require_live()
             require(scope_epoch is budget._scope_epoch,"construction budget epoch differs")
             token=object()
             receipt=(pid,dispatch_generation,ordinal,slot,request_sha256,sha256(active[2]).hexdigest(),
@@ -425,20 +426,24 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
                     epoch=scope_epoch,receipt=receipt,source=source_file,status="ISSUED")
             return token
         except BaseException:
-            if slot_record is not None:slot_record["failed"]=True
+            if slot_record is not None:
+                slot_record["failed"]=True
             raise
 
     def check_source_construction(token,*,phase,callback,budget,scope_epoch,ordinal,slot):
         with construction_lock:
             if type(token) is not object or token not in construction_tokens:
-                if slot_record is not None:slot_record["failed"]=True
+                if slot_record is not None:
+                    slot_record["failed"]=True
                 raise ValueError("unissued construction token")
             state=construction_tokens[token]
             if phase=="fail":
-                state["status"]="FAILED";state["owner"]["failed"]=True
+                state["status"]="FAILED"
+                state["owner"]["failed"]=True
                 return None
             if phase=="close":
-                state["status"]="CLOSED";construction_tokens.pop(token)
+                state["status"]="CLOSED"
+                construction_tokens.pop(token)
                 return None
         try:
             verify_active_worker(state["child"],operation="generate-source",request_sha256=state["receipt"][4],
@@ -451,7 +456,8 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
                     and ordinal==state["receipt"][2] and type(slot) is tuple
                     and len(slot)==4 and all(type(a) is type(b) and a==b for a,b in zip(slot,state["receipt"][3])),
                     "construction token scope or live worker differs")
-            budget._healthy();budget._require_live()
+            budget._healthy()
+            budget._require_live()
             with construction_lock:
                 require(construction_tokens.get(token) is state and slot_record is state["owner"]
                         and not slot_record["failed"] and state["status"] not in ("FAILED","CLOSED"),
@@ -463,7 +469,8 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
                     state["status"]=after
                 return state["receipt"]
         except BaseException:
-            state["status"]="FAILED";state["owner"]["failed"]=True
+            state["status"]="FAILED"
+            state["owner"]["failed"]=True
             raise
 
     guardian.bind_source_construction=bind_source_construction
@@ -509,10 +516,13 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
             try:
                 yield child
             finally:
-                original=sys.exception();record=slot_record
-                active=None;slot_record=None
+                original=sys.exception()
+                record=slot_record
+                active=None
+                slot_record=None
                 for token,state in list(construction_tokens.items()):
-                    if state["owner"] is record:construction_tokens.pop(token)
+                    if state["owner"] is record:
+                        construction_tokens.pop(token)
                 duration=time.monotonic()-started
                 try:
                     require(not record["failed"],"source construction failure is sticky")
@@ -523,8 +533,10 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
                                      request_sha256=request_digest,worker_seconds=duration))
                         next_slot+=1
                 except BaseException as error:
-                    if original is not None:original.add_note("source slot closure also failed: "+str(error))
-                    else:raise
+                    if original is not None:
+                        original.add_note("source slot closure also failed: "+str(error))
+                    else:
+                        raise
 
         guardian.read_active_campaign_policy = read_active_campaign_policy
         guardian.activate_generator_slot = activate_generator_slot

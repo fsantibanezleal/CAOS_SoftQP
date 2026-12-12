@@ -534,7 +534,8 @@ def _source_arguments(binding):
 
 
 def issue_source_invocation(authority,*,context,protocol_ref,callback,budget,ordinal,slot,plan_sha256):
-    worker=None;token=None
+    worker=None
+    token=None
     try:
         approval=_ISSUED.get(authority) if type(authority) is I1Authority else None
         c.ensure(approval is not None and not approval.trust.fixture_only
@@ -559,19 +560,24 @@ def issue_source_invocation(authority,*,context,protocol_ref,callback,budget,ord
         return invocation
     except BaseException as error:
         if worker is not None and token is not None:
-            try:worker.check_source_construction(token,phase="fail",callback=callback,budget=budget,
+            try:
+                worker.check_source_construction(token,phase="fail",callback=callback,budget=budget,
                      scope_epoch=budget._scope_epoch,ordinal=ordinal,slot=slot)
-            except BaseException as secondary:error.add_note("source issuance failure also failed: "+str(secondary))
+            except BaseException as secondary:
+                error.add_note("source issuance failure also failed: "+str(secondary))
         _fail_active_source_budget(error)
         raise
 
 
 def fail_source_invocation(invocation):
     binding=_SOURCE_INVOCATIONS.get(invocation) if type(invocation) is SourceInvocation else None
-    if binding is None:return
+    if binding is None:
+        return
     _SOURCE_FAILURES[invocation]=True
-    try:binding.worker.check_source_construction(binding.token,phase="fail",**_source_arguments(binding))
-    except (ValueError,RuntimeError,AttributeError,TypeError):pass  # Cleanup cannot revive permission.
+    try:
+        binding.worker.check_source_construction(binding.token,phase="fail",**_source_arguments(binding))
+    except (ValueError,RuntimeError,AttributeError,TypeError):
+        pass  # Cleanup cannot revive permission.
 
 
 def check_source_invocation(invocation,*,phase="check"):
@@ -580,7 +586,8 @@ def check_source_invocation(invocation,*,phase="check"):
         c.ensure(binding is not None,"unissued registered source invocation")
         c.ensure(invocation not in _SOURCE_FAILURES and _campaign_worker() is binding.worker,
                  "registered source invocation failed or worker changed")
-        binding.budget._healthy();binding.budget._require_live()
+        binding.budget._healthy()
+        binding.budget._require_live()
         c.ensure(binding.scope_epoch is binding.budget._scope_epoch,"registered invocation epoch changed")
         require_i1(binding.authority,"generate-source",context=binding.context,
                    protocol_ref=binding.protocol_ref,generator_slot=binding.slot)
@@ -596,16 +603,21 @@ def check_source_invocation(invocation,*,phase="check"):
 def close_source_invocation(invocation):
     binding=_SOURCE_INVOCATIONS.pop(invocation,None)
     _SOURCE_FAILURES.pop(invocation,None)
-    if binding is None:return
+    if binding is None:
+        return
     original=sys.exception()
-    try:binding.worker.check_source_construction(binding.token,phase="close",**_source_arguments(binding))
+    try:
+        binding.worker.check_source_construction(binding.token,phase="close",**_source_arguments(binding))
     except BaseException as error:
-        if original is not None:original.add_note("source invocation close also failed: "+str(error))
-        else:raise
+        if original is not None:
+            original.add_note("source invocation close also failed: "+str(error))
+        else:
+            raise
 
 
 def _fail_active_source_budget(error):
     from . import generation_budget as storage
     from .generation_storage_windows import GenerationBudget3
     budget=storage.active()
-    if type(budget) is GenerationBudget3:budget._fail(error)
+    if type(budget) is GenerationBudget3:
+        budget._fail(error)

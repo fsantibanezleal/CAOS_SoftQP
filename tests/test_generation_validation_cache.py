@@ -65,7 +65,8 @@ def test_adversarial_schema_tuple_collision_and_exotic_const_parity(tmp_path, pr
         with pytest.raises(c.ContractError):
             c.schema_validate(bad)
         c.schema_validate(exotic)
-        class List(list): pass
+        class List(list):
+            pass
         exotic["payload"]["old_exclusions"] = List(original["payload"]["old_exclusions"])
         c.schema_validate(exotic)
 
@@ -100,8 +101,10 @@ def test_authority_properties_are_detached_and_source_scoped(tmp_path, protocol)
             original = getattr(context.authority, name)
             again = getattr(context.authority, name)
             assert original == again and original is not again
-            if isinstance(original, dict): original["foreign"] = []
-            else: original.append("foreign")
+            if isinstance(original, dict):
+                original["foreign"] = []
+            else:
+                original.append("foreign")
             assert getattr(context.authority, name) == again
         assert current.stats["hit"] >= 5
     assert cache.active() is None
@@ -229,10 +232,12 @@ def test_changed_schema_bytes_and_type_checker_contents_do_not_hit(tmp_path):
 
 
 def test_deep_cycle_and_oversized_eligibility_preserve_fallback(tmp_path):
-    cycle = {}; cycle["self"] = cycle
+    cycle = {}
+    cycle["self"] = cycle
     deep = value = {}
     for _ in range(70):
-        value["next"] = {}; value = value["next"]
+        value["next"] = {}
+        value = value["next"]
     with admitted(tmp_path) as (_, current):
         for value in (cycle, deep, {"large":"x" * 2**20}):
             assert not cache.native_tree(value)
@@ -253,7 +258,8 @@ def test_local_ref_actual_validator_uses_original_without_cache(tmp_path):
 
 
 def test_no_cache_outside_real_admission_or_other_thread_context(tmp_path):
-    root = tmp_path / "owned"; root.mkdir()
+    root = tmp_path / "owned"
+    root.mkdir()
     budget = GenerationBudget3([root], output=root, protected=[])
     with budget.scope():
         current = cache.active()

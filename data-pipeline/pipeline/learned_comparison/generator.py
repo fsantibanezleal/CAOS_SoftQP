@@ -28,7 +28,6 @@ from .authority import (
     _GeneratorWorkerScope,
     _json,
     _reference,
-    _require_generator_scope,
     _shape,
     claim_generator_draw,
     generator_worker_policy,
@@ -579,9 +578,13 @@ def _invocation_state(invocation):
 
 
 def _fail_invocation(invocation,error):
-    try: state=_invocation_state(invocation)
-    except c.ContractError: return
-    state.failed=str(error); state.status="FAILED"; state.budget._fail(error)
+    try:
+        state=_invocation_state(invocation)
+    except c.ContractError:
+        return
+    state.failed=str(error)
+    state.status="FAILED"
+    state.budget._fail(error)
     if not state.fixture:
         i1.fail_source_invocation(invocation)
 
@@ -589,7 +592,9 @@ def _fail_invocation(invocation,error):
 def _check_invocation(invocation,phase="check"):
     try:
         state=_invocation_state(invocation)
-        b=state.budget; b._healthy(); b._require_live()
+        b=state.budget
+        b._healthy()
+        b._require_live()
         c.ensure(state.failed is None and b._scope_epoch is state.epoch,
                  "source invocation failed or scope epoch changed")
         if state.fixture:
@@ -612,7 +617,8 @@ def _check_invocation(invocation,phase="check"):
     except BaseException as error:
         _fail_invocation(invocation,error)
         b=storage.active()
-        if isinstance(b,GenerationBudget3):b._fail(error)
+        if isinstance(b,GenerationBudget3):
+            b._fail(error)
         raise
 
 
@@ -623,7 +629,8 @@ def _fixture_invocation(callback,checker,*,context,slot,ordinal,entry,plan_sha25
              and type(ordinal) is int and 0<=ordinal<5040 and callable(callback) and callable(checker)
              and type(deadline) in (int,float) and monotonic()<deadline<=monotonic()+30.001,
              "invalid excluded source invocation owner")
-    b._healthy(); b._require_live()
+    b._healthy()
+    b._require_live()
     invocation=_FixtureInvocation()
     state=SimpleNamespace(callback=callback,checker=checker,context=context,slot=slot,ordinal=ordinal,
         entry=c.canonical_bytes(entry),plan=plan_sha256,budget=b,epoch=b._scope_epoch,deadline=deadline,
@@ -632,7 +639,8 @@ def _fixture_invocation(callback,checker,*,context,slot,ordinal,entry,plan_sha25
     try:
         yield invocation
     except BaseException as error:
-        _fail_invocation(invocation,error); raise
+        _fail_invocation(invocation,error)
+        raise
     finally:
         _FIXTURE_INVOCATIONS.pop(invocation,None)
 
@@ -658,7 +666,8 @@ def _authorize_invocation(authorize,context,plan,ordinal,slot,entry,deadline):
             try:
                 yield (lambda:_run_invocation(approved,slot,ordinal)),(lambda:_check_invocation(approved)),approved
             except BaseException as error:
-                _fail_invocation(approved,error); raise
+                _fail_invocation(approved,error)
+                raise
             finally:
                 _SOURCE_CONTROLS.pop(approved,None)
         else:
@@ -669,7 +678,8 @@ def _authorize_invocation(authorize,context,plan,ordinal,slot,entry,deadline):
 def _arm_invocation(invocation,intent_path,intent_raw,frontier_raw):
     state=_check_invocation(invocation)
     try:
-        intent=_json(intent_raw); frontier=_json(frontier_raw)
+        intent=_json(intent_raw)
+        frontier=_json(frontier_raw)
         entry=_json(state.entry)
         c.ensure(intent==dict(plan_sha256=state.plan,ordinal=state.ordinal,
                              predecessor=frontier["last_sha256"],**entry)
@@ -681,7 +691,8 @@ def _arm_invocation(invocation,intent_path,intent_raw,frontier_raw):
                                  (state.plan,state.ordinal,c.digest(intent_raw)))
         _check_invocation(invocation,"arm")
     except BaseException as error:
-        _fail_invocation(invocation,error); raise
+        _fail_invocation(invocation,error)
+        raise
 
 
 def _unit_receipt(unit):
@@ -691,7 +702,8 @@ def _unit_receipt(unit):
 def _run_invocation(invocation,slot,ordinal):
     state=_check_invocation(invocation)
     b=state.budget
-    entered=False; token=None
+    entered=False
+    token=None
     variable=_CURRENT_FIXTURE if state.fixture else _CURRENT_SOURCE
     try:
         c.ensure(type(slot) is SourceSlot and type(ordinal) is int and state.slot==slot
@@ -699,7 +711,8 @@ def _run_invocation(invocation,slot,ordinal):
         c.ensure(_CURRENT_FIXTURE.get() is None and _CURRENT_SOURCE.get() is None,
                  "nested source invocation refused")
         _check_invocation(invocation,"enter")
-        b._enter_construction(invocation); entered=True
+        b._enter_construction(invocation)
+        entered=True
         token=variable.set(invocation)
         returned=state.callback()  # OWNED runner observes the ACTUAL callback return.
         c.ensure(type(returned) is GeneratedUnit and returned is state.unit
@@ -708,16 +721,21 @@ def _run_invocation(invocation,slot,ordinal):
         _check_invocation(invocation,"finish")
         return returned
     except BaseException as error:
-        _fail_invocation(invocation,error); raise
+        _fail_invocation(invocation,error)
+        raise
     finally:
-        if token is not None: variable.reset(token)
+        if token is not None:
+            variable.reset(token)
         if entered:
             original=sys.exception()
-            try:b._leave_construction(invocation)
+            try:
+                b._leave_construction(invocation)
             except BaseException as error:
                 _fail_invocation(invocation,error)
-                if original is not None:original.add_note("source construction close also failed: "+str(error))
-                else:raise
+                if original is not None:
+                    original.add_note("source construction close also failed: "+str(error))
+                else:
+                    raise
 
 
 @contextmanager
@@ -744,9 +762,12 @@ def _construction_attempt(slot,fixture,authority,context,protocol_ref):
         c.ensure(state.status=="CONSTRUCTED" and state.failed is None,
                  "source construction observation missing or failed")
     except BaseException as error:
-        if invocation is not None: _fail_invocation(invocation,error)
-        elif other is not None: _fail_invocation(other,error)
-        elif isinstance(b,GenerationBudget3): b._fail(error)
+        if invocation is not None:
+            _fail_invocation(invocation,error)
+        elif other is not None:
+            _fail_invocation(other,error)
+        elif isinstance(b,GenerationBudget3):
+            b._fail(error)
         raise
 
 
@@ -826,7 +847,8 @@ def _construct_unit(slot, *, fixture, authority=None, context=None, protocol_ref
         } for i in range(slot.frame_count))
         unit = GeneratedUnit(slot, fixture, identity, static, curvature, tuple(frames), observations, source_sha256)
         if observed is not None:
-            observed.unit=unit; observed.receipt=_unit_receipt(unit)
+            observed.unit=unit
+            observed.receipt=_unit_receipt(unit)
             invocation=(_CURRENT_FIXTURE if fixture else _CURRENT_SOURCE).get()
             _check_invocation(invocation,"constructed")
         return unit
@@ -1374,7 +1396,8 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                          "campaign attempt lacks its independent intent identity")
                 c.ensure(ready.is_file() and in_flight["ready_sha256"] is not None,
                          "ambiguous campaign attempt after intent: redraw refused")
-                if invocation is not None: _check_invocation(invocation,"cancel")
+                if invocation is not None:
+                    _check_invocation(invocation,"cancel")
                 _storage_check("resume-ready")
                 ready_raw = _campaign_file(ready)
                 c.ensure(c.digest(ready_raw) == in_flight["ready_sha256"],
@@ -1392,7 +1415,8 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 _durable_directory(stage)
                 check_time()
                 check_active()
-                if invocation is not None: _arm_invocation(invocation,attempt/"intent.json",intent,raw)
+                if invocation is not None:
+                    _arm_invocation(invocation,attempt/"intent.json",intent,raw)
                 result = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit)
                 ready_raw = c.canonical_bytes(result)
                 _storage_check("pre-ready-publication")

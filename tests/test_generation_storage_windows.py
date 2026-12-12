@@ -9,7 +9,8 @@ from pipeline.learned_comparison.generation_storage_windows import GenerationBud
 pytestmark=pytest.mark.skipif(os.name!='nt',reason='actual Win32 ownership boundary')
 
 def make_budget(tmp_path,limit=1000):
-    root=tmp_path/'artifacts'; root.mkdir()
+    root=tmp_path/'artifacts'
+    root.mkdir()
     return root,GenerationBudget3([root],output=root,protected=[],limit=limit)
 
 def test_actual_durable_writer_counts_old_pending_and_releases_handles(tmp_path):
@@ -73,10 +74,14 @@ def test_real_stream_link_lifecycle_keeps_numerics_and_final_single_link(tmp_pat
 
 def test_exclusive_borrowed_lease_handles_are_used_without_reopen_or_owner_close(tmp_path,monkeypatch):
     root,b=make_budget(tmp_path)
-    gov=tmp_path/'governance';gov.mkdir(); frontier=gov/'frontier'
+    gov=tmp_path/'governance'
+    gov.mkdir()
+    frontier=gov/'frontier'
     frontier.write_bytes(b'frontier')
-    first=frontier.with_name('frontier.lease'); first.write_bytes(b'first')
-    second=root/'.generation.lease';second.write_bytes(b'second')
+    first=frontier.with_name('frontier.lease')
+    first.write_bytes(b'first')
+    second=root/'.generation.lease'
+    second.write_bytes(b'second')
     b=GenerationBudget3([root],output=root,protected=[gov],frontier=frontier)
     with g._campaign_lease(first) as a,g._campaign_lease(second) as z:
         opened=b.native.opened
@@ -96,8 +101,10 @@ def test_named_stream_with_restored_metadata_refuses_on_files_and_directories(tm
     import ctypes
     root,b=make_budget(tmp_path)
     path=root/'owned'
-    if directory:path.mkdir()
-    else:path.write_bytes(b'normal')
+    if directory:
+        path.mkdir()
+    else:
+        path.write_bytes(b'normal')
     with pytest.raises(c.ContractError,match='stream'):
         with b.scope():
             held=b.records[path]
@@ -107,7 +114,8 @@ def test_named_stream_with_restored_metadata_refuses_on_files_and_directories(tm
             assert h!=ctypes.c_void_p(-1).value
             try:
                 assert b.native.k.SetFileInformationByHandle(h,0,ctypes.byref(basic),ctypes.sizeof(basic))
-            finally:b.native.k.CloseHandle(h)
+            finally:
+                b.native.k.CloseHandle(h)
             assert b.native.basics(held.handle)==held.basic
             b.check('before-acceptance')
     assert Path(str(path)+':hidden').read_bytes()==b'foreign-stream'
@@ -121,13 +129,16 @@ def test_foreign_neighbor_during_controlled_write_refuses_and_retains_pending(tm
         (root/'foreign').write_bytes(b'unowned')
     monkeypatch.setattr(WriteTransaction,'flushed',inject)
     with pytest.raises(c.ContractError,match='namespace'):
-        with b.scope():g._durable_write(root/'final',b'owned')
+        with b.scope():
+            g._durable_write(root/'final',b'owned')
     assert (root/'foreign').read_bytes()==b'unowned'
     assert not (root/'final').exists()
     assert any(p.name.startswith('.pending-') for p in root.iterdir())
 
 def test_external_hardlink_refuses_complete_barrier_without_deleting_it(tmp_path):
-    root,b=make_budget(tmp_path); path=root/'owned';path.write_bytes(b'known')
+    root,b=make_budget(tmp_path)
+    path=root/'owned'
+    path.write_bytes(b'known')
     outside=tmp_path/'outside'
     with pytest.raises(c.ContractError,match='hardlink'):
         with b.scope():
@@ -149,7 +160,9 @@ def campaign_fixture(tmp_path,slots=None):
     from types import SimpleNamespace
     from test_learned_generator import _fixture_context
     slots=slots or (g.SourceSlot('N01',0,'train',0),)
-    root=tmp_path/'artifacts';gov=tmp_path/'governance';gov.mkdir()
+    root=tmp_path/'artifacts'
+    gov=tmp_path/'governance'
+    gov.mkdir()
     context,protocol=_fixture_context(root,g.generate_fixture_unit(slots[0]))
     (root/'.generation.lease').write_bytes(b'excluded output lease')
     frontier=gov/'frontier.json'
@@ -157,7 +170,8 @@ def campaign_fixture(tmp_path,slots=None):
     entries=tuple(g._campaign_entry({},slot)[0] for slot in slots)
     plan=c.digest(c.canonical_bytes({'excluded-entries':entries}))
     frontier.write_bytes(c.canonical_bytes({'schema':g._CAMPAIGN_FRONTIER,'plan_sha256':plan,'next':0,'last_sha256':None,'attempt':None}))
-    draws=[]; budgets=[]
+    draws=[]
+    budgets=[]
     @contextmanager
     def authorize(ordinal,slot,entry):
         def make_unit():
@@ -190,7 +204,8 @@ def test_actual_ready_barrier_refuses_distant_named_stream_before_completed_fron
         Path(str(f.root/'generator-protocol.json')+':unowned').write_bytes(b'foreign')
         return value
     monkeypatch.setattr(g,'_unit_hashes',poison)
-    with pytest.raises(c.ContractError,match='stream'):f.run()
+    with pytest.raises(c.ContractError,match='stream'):
+        f.run()
     assert f.draws==[0]
     frontier=c.strict_loads(f.frontier.read_bytes())
     assert frontier['next']==0 and frontier['attempt']['ready_sha256'] is None
@@ -204,15 +219,18 @@ def test_adversarial_policy2_scope_and_campaign_cannot_silently_migrate(monkeypa
     legacy=c.canonical_bytes({'schema':'softqp.r4.generate-source-policy/2','slot':row})
     scope=a._GeneratorWorkerScope(object(),c.digest(request),c.digest(legacy),slot)
     monkeypatch.setattr(a,'_worker_policy',lambda *args,**kwargs:legacy)
-    with pytest.raises(c.ContractError,match='launch policy'):a._require_generator_scope(scope,slot)
+    with pytest.raises(c.ContractError,match='launch policy'):
+        a._require_generator_scope(scope,slot)
     fields=('approval','product_root','engine_root','design_root','output_root','locks','protocol',
             'artifact_roots','max_artifact_bytes','supervisor_root','supervisor_allowance_bytes',
             'plan','frontier','end','max_wall_seconds')
-    policy={key:None for key in fields};policy['schema']='softqp.r4.generate-campaign-policy/2'
+    policy={key:None for key in fields}
+    policy['schema']='softqp.r4.generate-campaign-policy/2'
     monkeypatch.setattr(a,'campaign_worker_policy',lambda *args,**kwargs:(policy,'1'*64))
     monkeypatch.setattr(g,'_dispatch_context',lambda *args:pytest.fail('old policy reached authority or output'))
     raw=c.canonical_bytes({'schema':'softqp.r4.generate-campaign-request/1','plan_sha256':'2'*64})
-    with pytest.raises(c.ContractError,match='unknown campaign dispatch schema'):g.dispatch_registered_campaign(raw,object())
+    with pytest.raises(c.ContractError,match='unknown campaign dispatch schema'):
+        g.dispatch_registered_campaign(raw,object())
 
 
 def test_adversarial_nested_reservation_cannot_be_caught_to_accept_outer_state(tmp_path):
@@ -255,7 +273,8 @@ def test_adversarial_scope_close_failure_does_not_mask_original_exception(tmp_pa
 def test_adversarial_internal_path_alias_refuses_before_temporary_creation(tmp_path):
     root,b=make_budget(tmp_path)
     with pytest.raises(c.ContractError):
-        with b.scope():g._durable_write(root/"alias:stream",b"x")
+        with b.scope():
+            g._durable_write(root/"alias:stream",b"x")
     assert not list(root.iterdir())
 
 
@@ -269,13 +288,15 @@ def test_adversarial_caught_overlap_after_flush_cannot_publish_failed_transactio
             b.check()
     monkeypatch.setattr(WriteTransaction,"flushed",failed_but_caught)
     with pytest.raises(c.ContractError,match="failed"):
-        with b.scope():g._durable_write(root/"final",b"payload")
+        with b.scope():
+            g._durable_write(root/"final",b"payload")
     assert not (root/"final").exists()
     assert any(p.read_bytes()==b"payload" for p in root.iterdir())
 
 def test_adversarial_caught_payload_hook_error_cannot_publish_or_succeed(tmp_path):
     from pipeline.learned_comparison import generation_budget as storage
-    root,b=make_budget(tmp_path);raw=b'original-intended'
+    root,b=make_budget(tmp_path)
+    raw=b'original-intended'
     with pytest.raises(c.ContractError,match='failed'):
         with b.scope():
             with storage.writing(root/'final',len(raw),expected_sha256=c.digest(raw)) as tx:
@@ -287,7 +308,8 @@ def test_adversarial_caught_payload_hook_error_cannot_publish_or_succeed(tmp_pat
 
 def test_adversarial_completed_scope_cannot_certify_new_foreign_state(tmp_path):
     root,b=make_budget(tmp_path)
-    with b.scope():g._durable_write(root/'original',b'abc')
+    with b.scope():
+        g._durable_write(root/'original',b'abc')
     (root/'late-foreign').write_bytes(b'unaccounted')
     with pytest.raises(c.ContractError,match='live|closed'):
         b.check('after-scope')
@@ -296,19 +318,29 @@ def test_adversarial_completed_scope_cannot_certify_new_foreign_state(tmp_path):
 def test_adversarial_transaction_close_preserves_primary_and_releases_lock(tmp_path,monkeypatch):
     import tempfile
     from pipeline.learned_comparison import generation_budget as storage
-    root,b=make_budget(tmp_path);payload=b'known';observed=None
+    root,b=make_budget(tmp_path)
+    payload=b'known'
+    observed=None
     try:
         with b.scope():
             with storage.writing(root/'final',len(payload),expected_sha256=c.digest(payload)) as tx:
                 with tempfile.NamedTemporaryFile(dir=root,prefix='.pending-',delete=False) as file:
-                    tx.created(Path(file.name),file);file.write(payload);file.flush();os.fsync(file.fileno());tx.flushed(file)
-                tx.reacquire_pending();pending=tx.held.handle;original=b.native.close
+                    tx.created(Path(file.name),file)
+                    file.write(payload)
+                    file.flush()
+                    os.fsync(file.fileno())
+                    tx.flushed(file)
+                tx.reacquire_pending()
+                pending=tx.held.handle
+                original=b.native.close
                 def secondary(handle):
                     original(handle)
-                    if handle==pending:raise c.ContractError('secondary close failure after actual closure')
+                    if handle==pending:
+                        raise c.ContractError('secondary close failure after actual closure')
                 monkeypatch.setattr(b.native,'close',secondary)
                 raise RuntimeError('original primary failure')
-    except BaseException as error:observed=error
+    except BaseException as error:
+        observed=error
     assert type(observed) is RuntimeError and str(observed)=='original primary failure'
     assert not b._lock.locked()
     assert b.failure=='original primary failure'

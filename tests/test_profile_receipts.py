@@ -30,7 +30,8 @@ def receipts(tmp_path, monkeypatch):
     runtime.mkdir()
     host = tmp_path / "MpOAV.dll"
     host.write_bytes(b"Excluded host identity control")
-    digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
     publisher = "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
     host_receipt = tmp_path / "host.json"
     host_hash = write_json(host_receipt, dict(bytes=host.stat().st_size, path=str(host),
