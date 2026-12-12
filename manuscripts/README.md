@@ -11,8 +11,11 @@ document identity, running headers and navy links. The research paper contains n
 
 The working report covers twelve method implementations, fifty data contracts and sixteen pipeline stages.
 Its expanded 266-page draft is separate from the earlier published seven-method report: the linked report PDF
-is v0.01.003, not the current working draft. Publication of the revised technical report remains pending final
-product scope, scientific results and independent publication acceptance.
+is v0.01.003, not the current working draft. The current draft PDF, its exact LaTeX build receipt and the
+independent adversarial review are preserved at
+[working-2026-12-12](soft-constraint-study/drafts/working-2026-12-12/). The review accepts that artifact only
+as a working draft; it records one minor table-float whitespace issue on page 21. Publication of the revised
+technical report remains pending final product scope, scientific results and independent publication acceptance.
 
 The 51-page research preprint develops the side-specific interval and directional group-peak updates separately,
 with their derivations, algorithms, experiments and limitations. Its repository PDF is the exact independently
