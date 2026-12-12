@@ -30,6 +30,7 @@
 | LC-026 | Verify a real factored fixture with complete logical MLP/graph/label slots, all fourteen accepted head keys and weighted mean/variance parity; remove and forge logical keys. | `tests/test_stream_inputs.py::test_adversarial_complete_logical_domain_and_exact_streamed_statistics`; `tests/test_stream_inputs.py::test_adversarial_raw_label_scatter_refuses_clipping_and_attestation_substitution`; `tests/test_stream_inputs.py::test_adversarial_all_fourteen_heads_compute_actual_logical_values` |
 | LC-027 | Instrument actual opens with the global sources removed and challenge wrong roles, hidden files, missing inputs and competing outputs. | `tests/test_stream_inputs.py::test_adversarial_streamed_role_opens_and_publication` |
 | LC-028 | Read a strict stream-bound fixture and challenge descriptor and phase selection drift and tampered numeric checkpoint files, retaining v1 compatibility. | `tests/test_stream_inputs.py::test_adversarial_checkpoint_binds_stream_and_phase_selection` |
+| LC-029 | Read a sealed local source/frame pair and challenge numerical reconstruction, mutation, hardlink substitution, missing inputs and cross-role references. | `tests/test_stream_raw_projection.py::test_adversarial_sealed_pair_reads_two_local_files_without_numerical_work`; `tests/test_stream_raw_projection.py::test_adversarial_sealed_pair_refuses_same_size_same_time_mutation_and_hardlink`; `tests/test_stream_raw_projection.py::test_adversarial_sealed_pair_cannot_resolve_another_role_or_absent_frame` |
 
 ## Reachable-reader/batch source unit
 

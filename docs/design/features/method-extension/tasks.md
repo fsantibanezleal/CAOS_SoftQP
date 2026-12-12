@@ -33,3 +33,9 @@ Pending after U1 acceptance: isolated environment/ABI admission, actual comparat
 1. Independently review the dimensioned [streamed input design](stream-inputs.md) and freeze new schemas without changing the legacy formats.
 2. Verify exact original and feature parity on actual role-local files and exercise independent stream/phase/checkpoint trust.
 3. Record fixture storage/read/working-set measurements and reserve actual full population and training admission for the independently registered campaign.
+
+## Sealed raw projection (LC-029)
+
+1. Provide only canonical source/frame bytes and exact local references, without numerical reconstruction or cross-role access.
+2. Exercise fresh reads, mutation/hardlink refusal, detached metadata, and exact parity against the ordinary problem reader.
+3. Keep full-cost timing, runtime authority, and held-out scientific evaluation as independent gates.

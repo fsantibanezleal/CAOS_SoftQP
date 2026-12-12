@@ -27,7 +27,7 @@ def local_reader(bundle, tmp_path):
     return context, reader, root
 
 
-def test_sealed_pair_reads_two_local_files_without_numerical_work(local_reader, monkeypatch):
+def test_adversarial_sealed_pair_reads_two_local_files_without_numerical_work(local_reader, monkeypatch):
     context, reader, root = local_reader
     expected = reader.read_problem("trajectory-00")
     unavailable = context.root.with_name("raw-projection-global-unavailable")
@@ -62,7 +62,7 @@ def test_sealed_pair_reads_two_local_files_without_numerical_work(local_reader, 
         unavailable.rename(context.root)
 
 
-def test_sealed_pair_refuses_same_size_same_time_mutation_and_hardlink(local_reader, tmp_path):
+def test_adversarial_sealed_pair_refuses_same_size_same_time_mutation_and_hardlink(local_reader, tmp_path):
     _, reader, root = local_reader
     pair = reader.read_sealed_frame_pair("trajectory-00")
     path = root / reader._records["trajectory-00"]["path"]
@@ -84,7 +84,7 @@ def test_sealed_pair_refuses_same_size_same_time_mutation_and_hardlink(local_rea
         alias.unlink()
 
 
-def test_sealed_pair_cannot_resolve_another_role_or_absent_frame(local_reader):
+def test_adversarial_sealed_pair_cannot_resolve_another_role_or_absent_frame(local_reader):
     _, reader, _ = local_reader
     for frame_id in ("single-validation", "single-calibration", "single-test", "absent"):
         with pytest.raises(c.ContractError, match="absent from stream role"):
