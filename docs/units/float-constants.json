@@ -1801,8 +1801,8 @@
       "context_sha256": "8dd2d3a29872d64e6b319f85bff359fc871e556be8bddd1eea1b84bdbff63fd6",
       "expression": "return np.divide(1., quadratic, out=np.zeros(m), where=penalty.soft & (quadratic > 0))",
       "quantity": "reciprocal quadratic penalty coefficient",
-      "unit": "inverse objective-unit per squared canonical row-unit",
-      "rationale": "The reciprocal quadratic penalty supplies the native elastic side weight; zero is used only for ineligible rows."
+      "unit": "squared canonical row-unit per objective-unit; structural zero when ineligible",
+      "rationale": "The native elastic side weight is the reciprocal quadratic penalty coefficient, with squared row units per objective unit; hard or otherwise ineligible sides use zero."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:262:39": {
       "value": "1e-07",
@@ -1897,16 +1897,16 @@
       "context_sha256": "6d29f622578518ad43571ef39af5e25b78dd1de771e1c516c236948cf90acfaf",
       "expression": "weights = {\"rho_l\": [1/q if s and q > 0 else 0. for s, q in zip(soft, penalty[\"lower_quadratic\"])],",
       "quantity": "zero reciprocal elastic side weight",
-      "unit": "inverse objective-unit per squared canonical row-unit; structural zero",
-      "rationale": "This is the ineligible hard-side weight sentinel in native DAQP coordinates."
+      "unit": "squared canonical row-unit per objective-unit; structural zero when ineligible",
+      "rationale": "The native elastic side weight is the reciprocal quadratic penalty coefficient, with squared row units per objective unit; hard or otherwise ineligible sides use zero."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:349:53": {
       "value": "0.0",
       "context_sha256": "6d29f622578518ad43571ef39af5e25b78dd1de771e1c516c236948cf90acfaf",
       "expression": "\"rho_u\": [1/q if s and q > 0 else 0. for s, q in zip(soft, penalty[\"upper_quadratic\"])],",
       "quantity": "zero reciprocal elastic side weight",
-      "unit": "inverse objective-unit per squared canonical row-unit; structural zero",
-      "rationale": "This is the ineligible hard-side weight sentinel in native DAQP coordinates."
+      "unit": "squared canonical row-unit per objective-unit; structural zero when ineligible",
+      "rationale": "The native elastic side weight is the reciprocal quadratic penalty coefficient, with squared row units per objective unit; hard or otherwise ineligible sides use zero."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:511:23": {
       "value": "0.005",
