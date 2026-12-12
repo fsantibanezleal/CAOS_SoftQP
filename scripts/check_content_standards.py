@@ -79,7 +79,7 @@ TEXT_SUFFIXES = {
 BINARY_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tif", ".tiff", ".avif", ".heic", ".pdf",
     ".woff", ".woff2", ".ttf", ".otf", ".eot", ".zip", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".tar", ".jar", ".whl",
-    ".npy", ".npz", ".parquet", ".feather", ".pkl", ".pickle", ".onnx", ".pt", ".pth", ".safetensors", ".h5", ".hdf5", ".mat",
+    ".npy", ".npz", ".parquet", ".feather", ".pkl", ".pickle", ".onnx", ".pt", ".pth", ".safetensors", ".h5", ".hdf5", ".mat", ".f64",
     ".bin", ".wasm", ".so", ".dll", ".exe", ".dylib", ".db", ".sqlite", ".sqlite3",
     ".mp3", ".mp4", ".webm", ".ogg", ".wav", ".mov", ".flac", ".m4a",
 }

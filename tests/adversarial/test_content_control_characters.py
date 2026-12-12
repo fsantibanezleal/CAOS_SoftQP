@@ -163,6 +163,7 @@ def test_a_binary_file_with_control_bytes_is_not_read(repo: Path) -> None:
 def test_a_binary_format_that_happens_to_decode_is_not_read(repo: Path) -> None:
     """An all-zero file decodes as UTF-8 (NUL is valid); a known binary suffix is still never read."""
     (repo / "empty.png").write_bytes(bytes(16))
+    (repo / "weights.f64").write_bytes(bytes(16))
     (repo / "doc.pdf").write_bytes(b"%PDF-1.4\n" + bytes([1, 2, 3, 11]) + b"\n")
     r = run(repo)
     assert r.returncode == 0 and OK in r.stdout, r.stdout
