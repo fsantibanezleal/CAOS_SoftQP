@@ -346,10 +346,10 @@ def verify_study_depth(depth, document, coverage, source_names):
     claimed = set()
     measures = {}
     for method_name, study_name in expected_sources.items():
-        matches = [item for item in support.values()
+        matches = [(claim_id, item) for claim_id, item in support.items()
                    if (item.get("method"), item.get("study")) == (method_name, study_name)]
         require(len(matches) == 1, f"Unexpected study source mapping: {method_name}.")
-        item = matches[0]
+        claim_id, item = matches[0]
         files = (*common, method_name, study_name)
         require(set(files) <= set(source_names), f"Study source is absent from the article: {method_name}.")
         prose = "\n".join(depth.strip_comments((HERE / name).read_text(encoding="utf-8")) for name in files)
@@ -362,13 +362,13 @@ def verify_study_depth(depth, document, coverage, source_names):
             labels = item[group]
             require(len(labels) == len(set(labels)) and all(label.startswith(prefix)
                     and available_floats.get(label) in kinds and label not in claimed for label in labels),
-                    f"Invalid or shared {group} in the study mapping: {claim}.")
+                    f"Invalid or shared {group} in the study mapping for {claim_id} ({method_name}).")
             claimed.update(labels)
             totals[group] = len(labels)
         for metric, floor in depth.FLOORS["manuscript"].items():
             require(totals[metric] >= floor,
-                    f"Study {claim} requires {floor} {metric}, covering {totals[metric]}.")
-        measures[claim] = totals
+                    f"Study {claim_id} requires {floor} {metric}, covering {totals[metric]}.")
+        measures[claim_id] = totals
     return measures
 
 
