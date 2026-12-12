@@ -335,19 +335,23 @@ def verify_rendered():
 def verify_study_depth(depth, document, coverage, source_names):
     """Check method-attributed depth independently of the full paper totals."""
     support = coverage.get("study_support", {})
-    expected_sources = {"BS-1": ("04-separable.tex", "14-separable-study.tex"),
-                        "BS-2": ("05-directional.tex", "15-directional-study.tex")}
-    require(set(support) == set(coverage.get("claims", {})) == set(expected_sources),
+    expected_sources = {
+        "04-separable.tex": "14-separable-study.tex",
+        "05-directional.tex": "15-directional-study.tex",
+    }
+    require(set(support) == set(coverage.get("claims", {})) and len(support) == len(expected_sources),
             "Research draft must account for each proposed method and its experiments.")
     common = ("02-related.tex", "03-problem.tex")
     available_floats = depth.float_labels(document.body)
     claimed = set()
     measures = {}
-    for claim, names in expected_sources.items():
-        item = support[claim]
-        require((item["method"], item["study"]) == names, f"Unexpected study source mapping: {claim}.")
-        files = (*common, *names)
-        require(set(files) <= set(source_names), f"Study source is absent from the article: {claim}.")
+    for method_name, study_name in expected_sources.items():
+        matches = [item for item in support.values()
+                   if (item.get("method"), item.get("study")) == (method_name, study_name)]
+        require(len(matches) == 1, f"Unexpected study source mapping: {method_name}.")
+        item = matches[0]
+        files = (*common, method_name, study_name)
+        require(set(files) <= set(source_names), f"Study source is absent from the article: {method_name}.")
         prose = "\n".join(depth.strip_comments((HERE / name).read_text(encoding="utf-8")) for name in files)
         cited = {key.strip() for group in re.findall(r"\\cite[a-z]*\{([^}]+)\}", prose)
                  for key in group.split(",") if key.strip()}
