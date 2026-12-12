@@ -74,6 +74,20 @@ def verify_source_receipts(profile_root, stamp):
         require(len(load(path, identity[1])) == identity[0], "runtime receipt bytes differ")
 
 
+def load_derived_recipe_receipt(profile_root, stamp):
+    """Load the factory-pinned derived receipt; profile receipts live in source_receipts."""
+    if not stamp.get("derived_python"):
+        return None
+    declared = stamp.get("source_receipts")
+    identity = declared.get("derived-recipe-receipt.json") if isinstance(declared, dict) else None
+    require(isinstance(identity, list) and len(identity) == 2 and type(identity[0]) is int
+            and isinstance(identity[1], str) and re.fullmatch(r"[0-9a-f]{64}", identity[1]),
+            "derived recipe receipt identity is absent or invalid")
+    raw = load(profile_root / "derived-recipe-receipt.json", identity[1])
+    require(len(raw) == identity[0], "derived recipe receipt size differs")
+    return json.loads(raw)
+
+
 def configuration(args):
     profile = json.loads(load(args.profile / "provenance.json", args.expected_profile_sha256))
     stamp = profile["scientific_runtime"]
@@ -1142,8 +1156,7 @@ def worker(args):
             require(time.monotonic_ns() < leaf[1]["deadline_monotonic_ns"], "native import lease expired")
             held.recheck_names()
         if stamp.get("derived_python"):
-            independent = json.loads(load(args.profile / "derived-recipe-receipt.json",
-                                          stamp["derived_receipt_sha256"]))
+            independent = load_derived_recipe_receipt(args.profile, stamp)
             row, = independent["observed"]
             declared = stamp["derived_python"][row["module"]]
             require(declared["identity"] == [row["bytes"], row["sha256"]] and

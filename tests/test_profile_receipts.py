@@ -131,6 +131,31 @@ def test_retained_receipts_are_rechecked_by_runtime_verifier(receipts, tmp_path)
         check(profile, {"source_kind": "committed-product-checkout"})
 
 
+def test_derived_worker_receipt_uses_factory_pinned_source_receipt(receipts, tmp_path):
+    import runpy
+
+    fields, retained = factory.validate_receipts(**receipts)
+    profile = tmp_path / "worker-profile"
+    profile.mkdir()
+    for name, raw in retained.items():
+        (profile / name).write_bytes(raw)
+    stamp = fields | {"source_kind": "committed-product-checkout"}
+    load_receipt = runpy.run_path(str(ROOT / "verify.py"))["load_derived_recipe_receipt"]
+    actual = load_receipt(profile, stamp)
+    assert actual["observed"][0]["module"] == factory.DERIVED_MODULE
+    assert stamp["source_receipts"]["derived-recipe-receipt.json"] == [
+        len(retained["derived-recipe-receipt.json"]), receipts["derived_receipt_sha256"]
+    ]
+    missing = stamp | {"source_receipts": stamp["source_receipts"] | {}}
+    del missing["source_receipts"]["derived-recipe-receipt.json"]
+    with pytest.raises(ValueError, match="identity is absent"):
+        load_receipt(profile, missing)
+    tampered = stamp | {"source_receipts": stamp["source_receipts"] | {
+        "derived-recipe-receipt.json": [len(retained["derived-recipe-receipt.json"]), "0" * 64]}}
+    with pytest.raises(ValueError, match="identity"):
+        load_receipt(profile, tampered)
+
+
 def test_system_signature_probe_does_not_inherit_incompatible_module_path(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
