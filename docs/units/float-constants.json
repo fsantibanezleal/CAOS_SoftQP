@@ -1784,17 +1784,17 @@
       "value": "1e-07",
       "context_sha256": "a1cd8dd3b76bbf55234ab65d2b2f5a0361cd17872e693a03bab1d06cc02e8175",
       "expression": "controls = _daqp_controls(dict(eps_abs=1e-7, eps_rel=1e-7, max_iter=200000))",
-      "quantity": "absolute backend residual tolerance",
-      "unit": "canonical primal residual coordinate",
-      "rationale": "This is the absolute residual stopping tolerance passed to the selected solver backend in its canonical residual coordinates."
+      "quantity": "shared DAQP absolute primal and dual stopping tolerance",
+      "unit": "canonical primal and dual residual coordinates",
+      "rationale": "The DAQP adapter maps eps_abs to both primal_tol and dual_tol; this one value bounds both canonical residual coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:143:57": {
       "value": "1e-07",
       "context_sha256": "a1cd8dd3b76bbf55234ab65d2b2f5a0361cd17872e693a03bab1d06cc02e8175",
       "expression": "controls = _daqp_controls(dict(eps_abs=1e-7, eps_rel=1e-7, max_iter=200000))",
-      "quantity": "relative backend residual tolerance",
+      "quantity": "validated but unused DAQP relative tolerance compatibility input",
       "unit": "dimensionless",
-      "rationale": "This is the relative residual stopping ratio passed to the solver backend in normalized solver coordinates."
+      "rationale": "The DAQP adapter validates this relative setting for API consistency but its native controls use eps_abs for both primal and dual stopping."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:162:29": {
       "value": "1.0",
