@@ -243,6 +243,8 @@ def _build(product, scratch, runtime, baseline, test_tools, destination, *, sour
     components = (probe, custody, controls, learning, native, heldout, evaluation)
     if committed is not None:
         components += (guard_root / "committed_source.py",)
+        native_guards = guard_root / "native_metadata"
+        components += tuple(native_guards / name for name in ("scan.c", "scan.h", "build.py", "loader.py"))
     for path in components:
         shutil.copyfile(path, destination / path.name)
     profile["scientific_runtime"] = dict(format="softqp.product-runtime-custody/v1",

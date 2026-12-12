@@ -31,7 +31,9 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_candidate_runtime.py"))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
-    "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py"))
+    "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
+        "environments/method-extension-scientific/native_metadata/" + name
+        for name in ("scan.c", "scan.h", "build.py", "loader.py"))
 
 
 def require(predicate, reason):

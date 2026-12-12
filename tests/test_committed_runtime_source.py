@@ -158,7 +158,7 @@ def test_live_verifier_independently_rebuilds_full_committed_scope(repo, tmp_pat
     assert verifier["source_kind_allowed"]({"source_kind": "qualification-snapshot-of-product-worktree"}, True)
 
 
-@pytest.mark.parametrize("mutation", ["subset", "guard", "helper-stamp", "wrong-head", "filtered-crlf", "hardlink"])
+@pytest.mark.parametrize("mutation", ["subset", "guard", "native-guard", "helper-stamp", "wrong-head", "filtered-crlf", "hardlink"])
 def test_adversarial_live_verifier_refuses_rehashed_or_changed_source(repo, tmp_path, mutation):
     root, commit = repo
     profile = tmp_path / "profile"
@@ -173,6 +173,8 @@ def test_adversarial_live_verifier_refuses_rehashed_or_changed_source(repo, tmp_
         stamp["committed_git_manifest_sha256"] = hashlib.sha256(raw).hexdigest()
     elif mutation == "guard":
         (profile / "heldout_runtime.py").write_bytes(b"value = 2\n")
+    elif mutation == "native-guard":
+        (profile / "scan.c").write_bytes(b"changed native guard\n")
     elif mutation == "helper-stamp":
         stamp["committed_source_sha256"] = "0" * 64
     elif mutation == "wrong-head":
