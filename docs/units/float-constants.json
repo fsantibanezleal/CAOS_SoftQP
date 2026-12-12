@@ -1640,17 +1640,17 @@
       "value": "1.0",
       "context_sha256": "a663ace43eba5ce9a34a38c898dabd906f3a5dd2cf118d37bce58a727adc27b7",
       "expression": "and math.isclose(sum(weights), 1.0, abs_tol=1e-10)",
-      "quantity": "normalized model-weight sum and tolerance",
+      "quantity": "normalized model-weight sum target",
       "unit": "dimensionless",
-      "rationale": "The weights are normalized fractions; the tolerance checks that their sum is one within floating point error."
+      "rationale": "Normalized nonnegative mixture weights must sum to this unitless target value of one."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_models.py:188:56": {
       "value": "1e-10",
       "context_sha256": "a663ace43eba5ce9a34a38c898dabd906f3a5dd2cf118d37bce58a727adc27b7",
       "expression": "and math.isclose(sum(weights), 1.0, abs_tol=1e-10)",
-      "quantity": "normalized model-weight sum and tolerance",
+      "quantity": "model-weight sum absolute tolerance",
       "unit": "dimensionless",
-      "rationale": "The weights are normalized fractions; the tolerance checks that their sum is one within floating point error."
+      "rationale": "This is the unitless absolute floating-point tolerance used when checking that mixture weights sum to one."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:11:20": {
       "value": "1e-07",
@@ -1744,33 +1744,33 @@
       "value": "0.0",
       "context_sha256": "bdbdea383776942e47123fa26ced2a1a8bbe0224efa1495caf3aa6445843c7c5",
       "expression": "lower, upper = [0.] * o[\"m\"], [0.] * o[\"m\"]",
-      "quantity": "zero-filled original row multiplier",
-      "unit": "canonical row-dual unit; structural zero",
-      "rationale": "These initialize absent lower and upper row multipliers in the canonical row-dual coordinates."
+      "quantity": "zero lower or upper row-side multiplier",
+      "unit": "objective-unit per canonical row-unit; structural zero",
+      "rationale": "These initialize absent lower and upper side multipliers in the original canonical row-dual coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:65:35": {
       "value": "0.0",
       "context_sha256": "bdbdea383776942e47123fa26ced2a1a8bbe0224efa1495caf3aa6445843c7c5",
       "expression": "lower, upper = [0.] * o[\"m\"], [0.] * o[\"m\"]",
-      "quantity": "zero-filled original row multiplier",
-      "unit": "canonical row-dual unit; structural zero",
-      "rationale": "These initialize absent lower and upper row multipliers in the canonical row-dual coordinates."
+      "quantity": "zero lower or upper row-side multiplier",
+      "unit": "objective-unit per canonical row-unit; structural zero",
+      "rationale": "These initialize absent lower and upper side multipliers in the original canonical row-dual coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:66:13": {
       "value": "0.0",
       "context_sha256": "ab745b61e8782eff366f2b8a44827d6ad0378d15cbc00cabb35a688a974e1faa",
       "expression": "t, mu = [0.] * len(o[\"groups\"]), [0.] * len(o[\"groups\"])",
-      "quantity": "zero-filled peak auxiliary state",
-      "unit": "canonical peak-value and group-dual units; structural zero",
-      "rationale": "These initialize absent peak values and group multipliers in their canonical auxiliary coordinates."
+      "quantity": "zero peak epigraph value",
+      "unit": "declared peak-coordinate unit; structural zero",
+      "rationale": "This initializes an absent peak epigraph variable in its registered canonical peak-value coordinate."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:66:38": {
       "value": "0.0",
       "context_sha256": "ab745b61e8782eff366f2b8a44827d6ad0378d15cbc00cabb35a688a974e1faa",
       "expression": "t, mu = [0.] * len(o[\"groups\"]), [0.] * len(o[\"groups\"])",
-      "quantity": "zero-filled peak auxiliary state",
-      "unit": "canonical peak-value and group-dual units; structural zero",
-      "rationale": "These initialize absent peak values and group multipliers in their canonical auxiliary coordinates."
+      "quantity": "zero peak group multiplier",
+      "unit": "objective-unit per declared peak-coordinate unit; structural zero",
+      "rationale": "This initializes an absent peak group multiplier in the dual coordinate corresponding to the registered peak value."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:102:58": {
       "value": "1000000000.0",
@@ -1784,9 +1784,9 @@
       "value": "1e-07",
       "context_sha256": "a1cd8dd3b76bbf55234ab65d2b2f5a0361cd17872e693a03bab1d06cc02e8175",
       "expression": "controls = _daqp_controls(dict(eps_abs=1e-7, eps_rel=1e-7, max_iter=200000))",
-      "quantity": "DAQP absolute and relative stopping tolerances",
-      "unit": "canonical residual coordinate for primal; dimensionless for relative",
-      "rationale": "These mirror the frozen DAQP wrapper absolute primal and relative residual stopping controls."
+      "quantity": "absolute backend residual tolerance",
+      "unit": "canonical primal residual coordinate",
+      "rationale": "This is the absolute residual stopping tolerance passed to the selected solver backend in its canonical residual coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:143:57": {
       "value": "1e-07",
@@ -1794,7 +1794,7 @@
       "expression": "controls = _daqp_controls(dict(eps_abs=1e-7, eps_rel=1e-7, max_iter=200000))",
       "quantity": "relative backend residual tolerance",
       "unit": "dimensionless",
-      "rationale": "This is the relative backend residual stopping ratio in normalized solver coordinates."
+      "rationale": "This is the relative residual stopping ratio passed to the solver backend in normalized solver coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:162:29": {
       "value": "1.0",
@@ -1808,9 +1808,9 @@
       "value": "1e-07",
       "context_sha256": "93433e561a52f3a14f87bb2978990bf072bb4fa54039d2822b84b8e1f4853427",
       "expression": "output = solve_flex(p, eps_abs=1e-7, eps_rel=1e-7, max_iter=200000,",
-      "quantity": "flex solver absolute and relative tolerances",
-      "unit": "canonical residual coordinate for absolute; dimensionless for relative",
-      "rationale": "These pass the frozen absolute and relative residual stopping tolerances to the flex backend."
+      "quantity": "absolute backend residual tolerance",
+      "unit": "canonical absolute residual coordinates for the flex route",
+      "rationale": "This is the absolute residual stopping tolerance passed to the selected solver backend in its canonical residual coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:262:53": {
       "value": "1e-07",
@@ -1818,7 +1818,7 @@
       "expression": "output = solve_flex(p, eps_abs=1e-7, eps_rel=1e-7, max_iter=200000,",
       "quantity": "relative backend residual tolerance",
       "unit": "dimensionless",
-      "rationale": "This is the relative backend residual stopping ratio in normalized solver coordinates."
+      "rationale": "This is the relative residual stopping ratio passed to the solver backend in normalized solver coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:263:43": {
       "value": "1e-06",
@@ -1840,9 +1840,9 @@
       "value": "1e-07",
       "context_sha256": "84eaa4ced7eda8e774aff5315482c184064d4d70a8b814163b26ff19cd8f522e",
       "expression": "output = solve_elastiqp(p, eps_abs=1e-7, eps_rel=1e-7, max_iter=200000)",
-      "quantity": "elastiqp absolute and relative tolerances",
-      "unit": "canonical residual coordinate for absolute; dimensionless for relative",
-      "rationale": "These pass the frozen absolute and relative residual stopping tolerances to the elastiqp backend."
+      "quantity": "absolute backend residual tolerance",
+      "unit": "canonical absolute residual coordinates for the elastiqp route",
+      "rationale": "This is the absolute residual stopping tolerance passed to the selected solver backend in its canonical residual coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:267:57": {
       "value": "1e-07",
@@ -1850,7 +1850,7 @@
       "expression": "output = solve_elastiqp(p, eps_abs=1e-7, eps_rel=1e-7, max_iter=200000)",
       "quantity": "relative backend residual tolerance",
       "unit": "dimensionless",
-      "rationale": "This is the relative backend residual stopping ratio in normalized solver coordinates."
+      "rationale": "This is the relative residual stopping ratio passed to the solver backend in normalized solver coordinates."
     },
     "data-pipeline/pipeline/learned_comparison/evaluation_worker.py:287:15": {
       "value": "0.0",
