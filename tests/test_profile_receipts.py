@@ -155,6 +155,14 @@ def test_derived_worker_receipt_uses_factory_pinned_source_receipt(receipts, tmp
     with pytest.raises(ValueError, match="identity"):
         load_receipt(profile, tampered)
 
+    verify_source_receipts = runpy.run_path(str(ROOT / "verify.py"))["verify_source_receipts"]
+    verify_source_receipts(profile, stamp)
+    receipt_path = profile / "derived-recipe-receipt.json"
+    raw = receipt_path.read_bytes()
+    receipt_path.write_bytes(raw[:-1] + (b" " if raw[-1:] != b" " else b"\n"))
+    with pytest.raises(ValueError, match="identity"):
+        load_receipt(profile, stamp)
+
 
 def test_system_signature_probe_does_not_inherit_incompatible_module_path(tmp_path, monkeypatch):
     from types import SimpleNamespace
