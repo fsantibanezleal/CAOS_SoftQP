@@ -1,0 +1,108 @@
+\subsection{PIQP for lifted interval constraints}\label{sec:method-piqp}
+PIQP combines an infeasible-start interior-point method with the proximal
+method of multipliers \cite{piqp}. The SDK sends its sparse interface
+the convex lifted Hessian \(P_L\), affine equality block \(Ez=e\), and
+remaining bounds \(\ell\le Cz\le u\). The lifted \(z\) comprises the
+original decision and the costed side-specific or group-peak
+auxiliaries. For the following derivation express the finite interval
+sides as \(Gz\le h\), introducing a slack \(s\ge0\). A finite upper
+side contributes \((C_i,u_i)\), a finite lower side
+\((-C_i,-\ell_i)\). This conversion describes the mathematics; the SDK
+passes the equality/interval representation rather than rebuilding
+the solver's internal side coordinates.
+
+Let \(y\) be the free equality multiplier, \(v\ge0\) the inequality
+multiplier and \((\bar z,\bar y,\bar v)\) the proximal centers. In the
+generic proximal system with positive parameters \(\rho,\delta\),
+the stationary residuals and central target have the form
+\begin{align}
+ P_Lz+q_L+E^\top y+G^\top v+\rho(z-\bar z)&=0,\label{eq:piqp-rd}\\
+ Ez-e-\delta(y-\bar y)&=0,\label{eq:piqp-re}\\
+ Gz-h+s-\delta(v-\bar v)&=0,\qquad s_i v_i=\mu>0.\label{eq:piqp-ri}
+\end{align}
+Differentiating the last equality gives
+\(v_i\Delta s_i+s_i\Delta v_i\) in the Newton system.
+For \(\mu\) tending to zero and proximal centers agreeing with their
+iterates, the shifted residuals reduce to the ordinary KKT conditions.
+Positive proximal regularization changes the systems solved along the
+path, which is useful for rank-deficient equality blocks. It does not
+justify accepting a nonconvex input or treating a finite-iteration
+termination as a proof. PIQP uses a predictor step, a centrality
+correction, and a sparse \(LDL^\top\) solve of the regularized KKT
+system. Sparsity and fill, the number of factorizations and iterations,
+and finite-side count govern cost.
+
+The sparsity tradeoff can be seen by eliminating the slack direction.
+With \(S=\diag(s)\) and \(V=\diag(v)\) for positive components of
+both vectors, the complementarity linearization is
+\(V\Delta s+S\Delta v=d_c\) for right-hand side \(d_c\).
+The symmetric system for \((\Delta z,\Delta y,\Delta v)\) then
+contains the following blocks:
+\begin{equation}\label{eq:piqp-kkt}
+ \begin{bmatrix}
+   P_L+\rho I & E^\top & G^\top\\
+   E & -\delta I & 0\\
+   G & 0 & -\delta I-V^{-1}S
+ \end{bmatrix}.
+\end{equation}
+The two negative blocks are strict on their respective dimensions.
+Eliminating them adds positive semidefinite contributions to the
+positive definite \(P_L+\rho I\). This describes nonsingularity in
+exact arithmetic even when equality rows are linearly dependent.
+Finite precision may require additional regularization. The sparse
+method separates symbolic ordering and fill prediction from numeric
+factorization \cite{piqp,vanderbei}. Fixed nonzero patterns enable
+symbolic reuse within a solve. That observation does not count
+cross-frame factor reuse in this fresh-instance experiment. Copying
+interval data, allocating the numeric factor and solving both
+predictor and corrector systems remain part of the backend cost.
+
+\begin{algorithm}[ht]
+\caption{PIQP on the sparse lifted interval representation}\label{alg:piqp-route}
+\begin{algorithmic}[1]
+\State Assemble the exact lift and partition equality and interval rows.
+\State Invoke the pinned sparse PIQP solver on a fresh instance.
+\State Check the native termination and the dimensions of primal and dual output.
+\If{status is \texttt{PIQP\_SOLVED}}
+ \State Restore interval and equality multipliers in lifted row order.
+ \State Recover the original decision and apply original-space and lifted checks.
+\Else
+ \State Record the native failure without an accepted primal or multiplier.
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+The candidate route pins PIQP 0.6.4, absolute and relative tolerances
+\(10^{-7}\), and at most \(200\,000\) iterations. Its tight reference
+configuration uses \(10^{-10}\) and \(10^6\) iterations.
+The interval dual is upper minus lower. Equality multipliers are
+copied without imposing a sign. The lift and the physical-coordinate
+evaluation are shared with the other routes, and numerical
+acceptance still requires their independent residual and objective
+checks after the native solved status.
+
+A two-sided row recovers its signed multiplier as the difference
+of two one-sided weights, even when its original matrix row has the
+same entries as a neighboring row. A finite zero-width interval is
+an equality before the solver call. A fully free row does not enter
+either solver block and recovers zero. Native success with a
+missing component, a nonfinite dual or a mismatched shape cannot
+support the accepted original-space state. The tight configuration
+changes the tolerance and cap for reference comparisons. Even
+there a separate residual and objective comparison is required
+before the solver contributes a reference. These requirements
+keep the accuracy contract in the physical problem rather than
+depending on the backend's internal scaling or exit criterion.
+
+PIQP and Clarabel spend their iterations updating different
+formulations of the same lifted problem. In PIQP the proximal
+centers and inequality barrier both affect the Newton equations.
+In Clarabel the embedding introduces homogeneous scalar directions.
+Comparing only the number of accepted Newton steps would omit
+the cost of each factorization, the different treatment of interval
+constraints, and physical-coordinate recovery. A fair time
+comparison includes the canonical data conversion and the original
+penalty checks. For a nearly singular lifted Hessian the proximal
+diagonal can stabilize the linear solve, but a poorly scaled
+accepted iterate can still make the recovered stationarity fail.
+The explicit failure field makes that distinction observable.

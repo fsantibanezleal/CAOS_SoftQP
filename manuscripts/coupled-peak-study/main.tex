@@ -1,8 +1,8 @@
 \documentclass[11pt]{article}
 \newcommand{\doctype}{Preprint}
-\newcommand{\docversion}{v0.02.003}
-\newcommand{\docdate}{10 November 2026}
-\newcommand{\versiondoi}{10.5281/zenodo.24122893}
+\newcommand{\docversion}{v0.03.000}
+\newcommand{\docdate}{6 December 2026}
+\newcommand{\versiondoi}{10.5281/zenodo.24889634}
 \newcommand{\conceptdoi}{10.5281/zenodo.23875071}
 \newcommand{\docrepo}{github.com/fsantibanezleal/CAOS\_SoftQP}
 \newcommand{\docscope}{side-specific and directional peak penalties}
@@ -10,11 +10,12 @@
 \input{base.tex}
 \input{results.tex}
 \input{original-results.tex}
-\title{Original-Row Proximal Splitting for Side-Specific and Directional Peak Penalties: Two Negative Timing Studies}
+\input{study-diagnostics/descriptive-values.tex}
+\title{Side-Specific Interval and Directional Group-Peak Updates: Two Negative Quadratic Programming Timing Studies}
 \author{Felipe Santib\'a\~nez-Leal\,\orcidlink{0000-0002-0150-3246}\\
 \small CAOS Research program, \texttt{github.com/fsantibanezleal/CAOS\_SoftQP}}
 \date{\docdate}
-\hypersetup{pdftitle={Original-Row Proximal Splitting for Side-Specific and Directional Peak Penalties: Two Negative Timing Studies},pdfauthor={Felipe Santibáñez-Leal}}
+\hypersetup{pdftitle={Side-Specific Interval and Directional Group-Peak Updates: Two Negative Quadratic Programming Timing Studies},pdfauthor={Felipe Santibáñez-Leal}}
 \begin{document}
 \maketitle
 \thispagestyle{plain}
@@ -36,11 +37,12 @@ repeated-forecast instances, with a 144-member held-out primary score of
 \PrimaryEstimate\%, limits \PrimaryLower\% and \PrimaryUpper\%, and
 \PrimaryFailed{} retained failed pairs. Neither predicted ten-percent timing
 improvement is established. Original-space objective, hard-row and dual
-checks distinguish mathematical equivalence from computational cost. Matched
-formulation, conditioning and workspace comparisons quantify descriptive contrasts
-without asserting an unperformed causal ablation. The results show that fewer
-principal variables or rows do not by themselves establish a faster complete
-optimization operation on these tested populations.
+checks distinguish mathematical equivalence from computational cost. The
+original primary effect reverses sign between the two measured dimension
+groups, while the grouped model families both have negative descriptive
+median scores. Matched formulation, conditioning and workspace comparisons
+identify limits of component attribution. Fewer principal variables or
+rows do not establish a faster complete operation on these populations.
 \end{abstract}
 \input{01-introduction.tex}
 \input{02-related.tex}
@@ -51,6 +53,8 @@ optimization operation on these tested populations.
 \input{07-design.tex}
 \input{08-results.tex}
 \input{09-ablation.tex}
+\input{14-separable-study.tex}
+\input{15-directional-study.tex}
 \input{10-discussion.tex}
 \input{11-limitations.tex}
 \input{12-reproducibility.tex}

@@ -4,6 +4,8 @@ The shared shell and structured executive data precede page rendering; route and
 
 ## Dependency sequence
 
+The executive schema2.1 adoption binds WB-002, WB-003 and WB-009 to `tests/adversarial/test_executive_schema_adoption.py`: malformed data, absent installed schema and an unsupported causal weight note must fail before rendering can be accepted. The installed shell and the real declared executive document are validated together.
+
 | Unit | Requires | Requirements | Implementation responsibility | Production and test files |
 |---|---|---|---|---|
 | W1 | None | [WB-007](requirements.md), [WB-012](requirements.md), [WB-013](requirements.md) | Author sourced bilingual executive data and themed finite illustrations | `content/executive.json`; `frontend/src/content/executive.test.ts`; `scripts/check_svg_animation.py` |
@@ -17,8 +19,8 @@ Each requirement retains its own positive/behavioral gate and its distinct hosti
 
 | Requirement | Dependency unit | Required gate from the current specification | Current convergence boundary |
 |---|---|---|---|
-| [WB-006](requirements.md) | W2 | `frontend/src/pages/Introduction.test.tsx::the Introduction opens on the executive view rendered from content/executive.json at schema 2.0.0` | Implementation mapped; current gate execution is a separate acceptance obligation. |
-| [WB-007](requirements.md) | W1 | `frontend/src/content/executive.test.ts::the example executive data is valid against schema 2.0.0` (and `the example illustrations use only theme tokens and carry both languages`, `the pain and the proposal share the setting, so the change is visible between them`) | Implementation mapped; current gate execution is a separate acceptance obligation. |
+| [WB-006](requirements.md) | W2 | `frontend/src/pages/Introduction.test.tsx::the Introduction opens on the executive view rendered from content/executive.json at schema 2.1.0` | Implementation mapped; current gate execution is a separate acceptance obligation. |
+| [WB-007](requirements.md) | W1 | `frontend/src/content/executive.test.ts::the example executive data is valid against schema 2.1.0` (and `the example illustrations use only theme tokens and carry both languages`, `the pain and the proposal share the setting, so the change is visible between them`) | Implementation mapped; current gate execution is a separate acceptance obligation. |
 | [WB-008](requirements.md) | W2 | `frontend/src/App.test.tsx::the root and the catch-all render the shell landing, which opens the Introduction and keeps an old App link` | Implementation mapped; current gate execution is a separate acceptance obligation. |
 | [WB-010](requirements.md) | W2 | `frontend/src/App.test.tsx::the example header lists the six routes in the decided order, the App leftmost` (and `the routes are the standard ones, the App first and at /app, the landing on the Introduction`) | Implementation mapped; current gate execution is a separate acceptance obligation. |
 | [WB-011](requirements.md) | W2 | `frontend/src/pages/Introduction.test.tsx::adversarial: the Introduction takes the same full-width document layout as Methodology, and sets no reading column of its own` (the widths at 1280 x 800 and 1920 x 1080 are measured by the shell gate, `npm run gate`) | Implementation mapped; current gate execution is a separate acceptance obligation. |
