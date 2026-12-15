@@ -936,11 +936,25 @@ def test_manual_ci_dispatch_jobs_are_limited_to_trunk_refs():
         return match.group(1)
 
     trunk_only = "if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'"
+    def allowed_refs(expression: str) -> set[str]:
+        return {
+            term.split("==", 1)[1].strip().strip("'")
+            for term in expression.removeprefix("if: ").split(" || ")
+            if "github.ref ==" in term
+        }
+
     for name in ("checks", "web", "guards"):
-        assert trunk_only in job_block(name), f"manual dispatch can run {name} on a task branch"
-    assert "if: github.ref == 'refs/heads/develop'" in job_block("product-plants"), (
+        block = job_block(name)
+        assert trunk_only in block, f"manual dispatch can run {name} on a task branch"
+        refs = allowed_refs(trunk_only)
+        assert refs == {"refs/heads/develop", "refs/heads/main"}
+        assert "refs/heads/feature/adversarial" not in refs
+
+    plants = "if: github.ref == 'refs/heads/develop'"
+    assert plants in job_block("product-plants"), (
         "the multi-minute planted-defect suite must not run on feature branches or main"
     )
+    assert allowed_refs(plants) == {"refs/heads/develop"}
 
 def ci_raw(tmp: Path, steps: str, top: str = "") -> Path:
     """A workflow whose steps are the given YAML text (a step starts at six spaces)."""
