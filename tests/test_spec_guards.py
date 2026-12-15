@@ -925,6 +925,23 @@ def test_rereview_s3d_a_local_only_marker_without_a_reason_is_no_exception(tmp_p
 
 # ---- check_ci_budget: what YAML reads is what is judged (F-B2, F-B3)
 
+def test_manual_ci_dispatch_jobs_are_limited_to_trunk_refs():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    def job_block(name: str) -> str:
+        match = re.search(
+            rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", workflow
+        )
+        assert match is not None, f"missing CI job {name}"
+        return match.group(1)
+
+    trunk_only = "if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'"
+    for name in ("checks", "web", "guards"):
+        assert trunk_only in job_block(name), f"manual dispatch can run {name} on a task branch"
+    assert "if: github.ref == 'refs/heads/develop'" in job_block("product-plants"), (
+        "the multi-minute planted-defect suite must not run on feature branches or main"
+    )
+
 def ci_raw(tmp: Path, steps: str, top: str = "") -> Path:
     """A workflow whose steps are the given YAML text (a step starts at six spaces)."""
     (tmp / ".github" / "workflows").mkdir(parents=True)
