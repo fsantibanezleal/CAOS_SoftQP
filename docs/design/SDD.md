@@ -98,9 +98,11 @@ The 2026-11-05 candidate pinned published shell 0.20.0. Its v0.20.0 tag peels to
 | tooling | openapi-spec-validator | 0.9.0 | Locked direct dependency declared in requirements-dev.txt | Separate custom implementation |
 | tooling | openapi-typescript | 7.13.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | independent oracle | osqp | 1.1.3 | Stock explicit-lift reference | Same native fork as the only oracle |
+| CI tooling | packaging | 26.3 | Parse the coupled-study dependency constraints in CI | Hand-parsed version requirements |
 | tooling | playwright | 1.63.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tests | pytest | 9.2.0 | Native, contract and adversarial checks | Manual-only checks |
 | manuscript PDF inspection | pypdf | 6.21.4 | Read PDF objects in the raster-refusal tests | Raster figures passing as vector assets |
+| CI tooling | pyyaml | 6.0.2 | Parse workflow YAML before trunk promotion | Text-only workflow validation |
 | tooling | react | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | react-dom | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | react-router | 8.4.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
