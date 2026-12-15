@@ -4,7 +4,12 @@ from contextvars import copy_context
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
+import ctypes
+import json
 import os
+import threading
+import time
+import tracemalloc
 import pytest
 from pipeline.learned_comparison import contracts as c
 from pipeline.learned_comparison import generation_validation_cache as cache
@@ -125,6 +130,120 @@ def test_adversarial_heap_eviction_oversize_fraction_and_duplicate_misses(tmp_pa
             list(pool.map(lambda ctx: ctx.run(current.put, ("same",), ("v",)), contexts))
         assert sum(k == ("same",) for k in current.entries) == 1
         assert current.retained_bytes <= current.max_bytes
+
+def test_adversarial_transient_memory_and_process_commit_are_measured(tmp_path, protocol):
+    class ProcessMemoryCountersEx(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_ulong),
+            ("PageFaultCount", ctypes.c_ulong),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    psapi.GetProcessMemoryInfo.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ProcessMemoryCountersEx),
+        ctypes.c_ulong,
+    ]
+    psapi.GetProcessMemoryInfo.restype = ctypes.c_int
+
+    def process_memory():
+        counters = ProcessMemoryCountersEx()
+        counters.cb = ctypes.sizeof(counters)
+        if not psapi.GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return {
+            "working_set": counters.WorkingSetSize,
+            "private_commit": counters.PrivateUsage,
+            "peak_working_set": counters.PeakWorkingSetSize,
+            "peak_pagefile": counters.PeakPagefileUsage,
+        }
+
+    with admitted(tmp_path) as (_, current):
+        current.max_bytes = 1 * 2**20
+        before = process_memory()
+        samples = [before]
+        stop = threading.Event()
+
+        def sample_process_memory():
+            while not stop.is_set():
+                samples.append(process_memory())
+                time.sleep(0.002)
+
+        sampler = threading.Thread(target=sample_process_memory, daemon=True)
+        tracemalloc.start()
+        sampler.start()
+        try:
+            context, document = protocol
+            c.schema_validate(document)
+            c.schema_validate(document)
+            context.authority.matrix
+            context.authority.matrix
+            c.exact_curvature([[2, 0], [0, 3]])
+            c.exact_curvature([[2, 0], [0, 3]])
+            c.exact_curvature([[5e-324]])
+            c.exact_curvature([[5e-324]])
+            current.put(("large-fraction", Fraction(2**100000, 3)), ("proof",))
+            # A near-maximum entry exercises cold sizing/insertion and a hit;
+            # the oversized value exercises the non-retaining bypass.
+            key = ("bounded", "x" * (768 * 1024))
+            current.put(key, ("proof",))
+            assert current.get(key) == ("proof",)
+            oversized_key = ("oversized", "y" * (1100 * 1024))
+            current.put(oversized_key, ("proof",))
+            assert current.get(oversized_key) is cache.MISSING
+            for index in range(100):
+                current.put(("evict", index), ("z" * 12 * 1024,))
+            _, transient_peak = tracemalloc.get_traced_memory()
+            retained = current.retained_bytes
+        finally:
+            stop.set()
+            sampler.join(timeout=2)
+            tracemalloc.stop()
+        assert not sampler.is_alive()
+        after = process_memory()
+        samples.append(after)
+        peak_working_set = max(item["working_set"] for item in samples)
+        peak_private_commit = max(item["private_commit"] for item in samples)
+        assert retained <= current.max_bytes
+        # Bound one entry's temporary key/freeze/thaw work separately from the
+        # retained cache: 4 MiB transient headroom plus the configured 1 MiB cap.
+        # The Windows sampler measures actual RSS and private commit while schema,
+        # Authority, exact-curvature, and cache operations run. tracemalloc is a
+        # supplemental Python-allocation measurement.
+        assert transient_peak < 4 * 2**20
+        assert peak_private_commit - before["private_commit"] <= current.max_bytes + 4 * 2**20
+        assert peak_working_set - before["working_set"] <= current.max_bytes + 4 * 2**20
+        metrics = {
+            "scenario": "schema-authority-curvature-cold-hit-oversize-eviction",
+            "python_transient_peak_bytes": transient_peak,
+            "retained_bytes": retained,
+            "retained_limit_bytes": current.max_bytes,
+            "sampled_peak_working_set_delta_bytes": peak_working_set - before["working_set"],
+            "sampled_peak_private_commit_delta_bytes": peak_private_commit - before["private_commit"],
+            "process_lifetime_peak_working_set_bytes": after["peak_working_set"],
+            "process_lifetime_peak_pagefile_bytes": after["peak_pagefile"],
+            "process_peak_working_set_increment_bytes": max(
+                0, after["peak_working_set"] - before["peak_working_set"]
+            ),
+            "process_peak_pagefile_increment_bytes": max(
+                0, after["peak_pagefile"] - before["peak_pagefile"]
+            ),
+        }
+        print(json.dumps(metrics, sort_keys=True))
+        assert current.stats["evict"] > 0
 
 def test_adversarial_sticky_failure_immediately_clears_and_disables_cache(tmp_path):
     with pytest.raises(c.ContractError, match="failed"):
