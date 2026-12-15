@@ -34,6 +34,7 @@ COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for 
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
         "environments/method-extension-scientific/native_metadata/" + name
         for name in ("scan.c", "scan.h", "build.py", "loader.py"))
+_GENERATION_NATIVE_BINDINGS = []
 
 
 def require(predicate, reason):
@@ -93,7 +94,9 @@ def load_derived_recipe_receipt(profile_root, stamp):
 def configuration(args):
     profile = json.loads(load(args.profile / "provenance.json", args.expected_profile_sha256))
     stamp = profile["scientific_runtime"]
-    require(stamp["format"] == "softqp.product-runtime-custody/v1", "unsupported profile format")
+    validate_runtime_stamp(stamp)
+    require(stamp["format"] in ("softqp.product-runtime-custody/v1", "softqp.product-runtime-custody/v2"),
+            "unsupported profile format")
     manifest = json.loads(load(args.profile / "custody.json", stamp["manifest_sha256"]))
     load(Path(__file__), stamp["verifier_sha256"])
     require(set(manifest) == {"runtime", "base", "source", "tools", "module_owners"},
@@ -103,7 +106,63 @@ def configuration(args):
     verify_source_receipts(args.profile, stamp)
     if stamp["source_kind"] == "committed-product-checkout":
         verify_committed_source(args, stamp, manifest)
+    if stamp["format"] == "softqp.product-runtime-custody/v2":
+        require(stamp["source_kind"] == "committed-product-checkout",
+                "generation-native profile requires committed product source")
+        validate_generation_native_profile(args, stamp)
+    else:
+        require("generation_native" not in stamp, "v1 profile cannot carry a native generation binding")
     return profile, stamp, manifest
+
+
+def validate_runtime_stamp(stamp):
+    common = {
+        "format", "manifest_sha256", "source_manifest_sha256", "source_head", "source_kind",
+        "python_sha256", "base_python_sha256", "python_dll_sha256", "verifier_sha256",
+        "custody_module_sha256", "learning_runtime_sha256", "native_runtime_sha256",
+        "heldout_runtime_sha256", "evaluation_runtime_sha256", "controls_sha256", "sdk_verify_sha256",
+    }
+    known = common | {
+        "committed_source_sha256", "committed_git_manifest_sha256", "host_native",
+        "derived_python", "source_receipts", "generation_native",
+    }
+    require(type(stamp) is dict and common <= stamp.keys() and stamp.keys() <= known,
+            "scientific runtime stamp fields are incomplete or unknown")
+    if stamp["format"] == "softqp.product-runtime-custody/v2":
+        expected = common | {
+            "committed_source_sha256", "committed_git_manifest_sha256", "host_native",
+            "derived_python", "source_receipts", "generation_native",
+        }
+        require(stamp["source_kind"] == "committed-product-checkout" and stamp.keys() == expected,
+                "v2 scientific runtime stamp fields differ")
+    else:
+        require("generation_native" not in stamp,
+                "v1 scientific runtime stamp cannot carry a native generation binding")
+
+
+def generation_native_component(args, stamp):
+    """Load only the independently committed native loader copied into this profile."""
+    require(stamp.get("format") == "softqp.product-runtime-custody/v2"
+            and stamp.get("source_kind") == "committed-product-checkout",
+            "generation-native loader outside committed v2 profile")
+    committed = json.loads(load(args.profile / "committed-source.json", stamp["committed_git_manifest_sha256"]))
+    relative = "environments/method-extension-scientific/native_metadata/loader.py"
+    identity = committed.get(relative)
+    require(type(identity) is dict and type(identity.get("sha256")) is str,
+            "committed native loader identity is absent")
+    return source_code(args.profile / "loader.py", identity["sha256"])
+
+
+def validate_generation_native_profile(args, stamp):
+    loader = generation_native_component(args, stamp)
+    record = stamp.get("generation_native")
+    loader["validate_record"](record)
+    require(record["source_head"] == stamp["source_head"],
+            "generation-native record source differs from profile")
+    expected = loader["digest"](loader["canonical"](record))
+    with loader["Binding"](args.profile, record, expected_record_sha256=expected):
+        pass
+    return loader
 
 
 def verify_committed_source(args, stamp, manifest):
@@ -367,6 +426,36 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
     head = subprocess.check_output(["git", "--no-replace-objects", "-C", str(args.source), "rev-parse", "HEAD^{commit}"], timeout=10)
     require(head.decode().strip() == stamp["source_head"], "active committed product source differs")
     from pipeline.learned_comparison import generator
+    generation_binding = None
+    census_scope = None
+    if args.campaign:
+        require(stamp.get("format") == "softqp.product-runtime-custody/v2",
+                "registered source campaign requires a v2 generation-native profile")
+        loader = generation_native_component(args, stamp)
+        record = stamp["generation_native"]
+        generation_binding = loader["Binding"](
+            args.profile, record,
+            expected_record_sha256=loader["digest"](loader["canonical"](record)),
+        )
+        try:
+            census = loader["Census"](generation_binding)
+            from pipeline.learned_comparison import generation_storage_windows
+
+            def verify_native_census_live():
+                require(live and os.getpid() == pid and sys.modules.get(guardian.__name__) is guardian
+                        and re.fullmatch("[0-9a-f]{64}", args.expected_profile_sha256),
+                        "native census guardian/profile binding changed")
+                require_owned_job()
+                generation_binding.recheck()
+                kind, relative, identity = held.identify(generation_binding.root / "census.dll")
+                require((kind, relative, identity[1]) == (
+                    "generation-native", "census.dll", record["members"]["census.dll"]["sha256"]
+                ), "native census is not the held profile member")
+
+            census_scope = (generation_storage_windows, census, verify_native_census_live)
+        except BaseException:
+            generation_binding.close()
+            raise
     custody = object()
     live = True
     pid = os.getpid()
@@ -561,14 +650,29 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
     require(guardian.__name__ not in sys.modules, "unexpected preexisting active custody module")
     sys.modules[guardian.__name__] = guardian
     try:
-        if args.campaign:
-            result = generator.dispatch_registered_campaign(raw, custody)
-            require(next_slot == end, "registered campaign returned with an incomplete approved projection")
-        else:
+        if generation_binding is not None:
+            storage_module, census, verify_native_census_live = census_scope
+            census_scope = storage_module.registered_census_scope(
+                census, generation_binding, profile_sha256=args.expected_profile_sha256,
+                guardian=guardian, verify_live=verify_native_census_live,
+            )
+        if census_scope is None:
+            if args.campaign:
+                raise ValueError("registered campaign requires its native census capability")
             result = generator.dispatch_registered_request(raw, custody)
+        else:
+            with census_scope:
+                result = generator.dispatch_registered_campaign(raw, custody)
+                require(next_slot == end, "registered campaign returned with an incomplete approved projection")
         require(type(result) is dict and len(json.dumps(result, allow_nan=False).encode()) <= 2**20,
                 "registered dispatcher returned nondeclarative or excessive observation")
+        if generation_binding is not None:
+            _GENERATION_NATIVE_BINDINGS.append(generation_binding)
         return result
+    except BaseException:
+        if generation_binding is not None:
+            generation_binding.close()
+        raise
     finally:
         live = False
         active = None
@@ -1089,6 +1193,10 @@ def worker(args):
     extension_points_disabled()
     profile, stamp, manifest = configuration(args)
     launch = launch_inputs(args, stamp)
+    if args.campaign:
+        require(stamp["format"] == "softqp.product-runtime-custody/v2"
+                and "generation_native" in stamp,
+                "registered source campaign requires a verified v2 generation-native profile")
     generation_storage_scope(args, launch)
     require(not nested or launch is None,
             "leaf accepts only its owned launch descriptor")
@@ -1113,6 +1221,15 @@ def worker(args):
         for kind, root in roots.items():
             held.check(root, kind, manifest[kind], selected=(kind == "source" and (
                 not fixtures or stamp["source_kind"] == "committed-product-checkout")))
+        if args.campaign:
+            record = stamp["generation_native"]
+            native_root = args.profile / "generation-native"
+            native_members = {
+                name: [member["bytes"], member["sha256"]]
+                for name, member in record["members"].items()
+            }
+            held.check(native_root, "generation-native", native_members, selected=True)
+            roots["generation-native"] = native_root
         held.check(host_root, "host-native", host_manifest, selected=True)
         sys.prefix = sys.exec_prefix = str(roots["runtime"])
         sys.path.append(str(roots["runtime"] / "Lib" / "site-packages"))
@@ -1135,7 +1252,7 @@ def worker(args):
         require(actual_source_count == expected_source_count, "incomplete RECORD byte verification")
         held.recheck_names()
         scan = dict(distributions=49, wheel_source_files=expected_source_count,
-                    inventory={kind: len(manifest[kind]) for kind in roots}, handles_held=True,
+                    inventory={kind: len(manifest[kind]) for kind in roots if kind in manifest}, handles_held=True,
                     executable=str(Path(sys.executable).resolve()), base_executable=str(Path(sys._base_executable).resolve()))
         if leaf is None:
             stage_file(args.run, "scan", scan, started)
@@ -1565,6 +1682,11 @@ def supervise(args):
                 process.wait(timeout=3)
             result["cleanup"] = "owned-process-tree-closed"
         finally:
+            try:
+                for binding in reversed(_GENERATION_NATIVE_BINDINGS):
+                    binding.close()
+            finally:
+                _GENERATION_NATIVE_BINDINGS.clear()
             bootstrap.stack.close()
             result["total_seconds"] = time.monotonic() - start
             raw_receipt = json.dumps(result, sort_keys=True, indent=2).encode("utf-8")

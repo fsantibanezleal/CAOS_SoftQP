@@ -1516,9 +1516,12 @@ def dispatch_registered_campaign(raw: bytes, custody) -> dict:
             finally:
                 i1.close_source_invocation(invocation)
 
+    budget=_storage_budget(policy, context, frontier_path)
+    c.ensure(type(budget) is GenerationBudget3 and budget._generation_census is not None,
+             "registered source campaign requires a profile-bound native metadata census")
     return _run_campaign(
         context, protocol_ref, plan_sha256=plan_sha256, slots=slots, entries=entries,
         frontier_path=frontier_path, expected_frontier_sha256=frontier["sha256"],
         end=policy["end"], max_wall_seconds=policy["max_wall_seconds"], authorize=authorize,
-        budget=_storage_budget(policy, context, frontier_path),
+        budget=budget,
     )

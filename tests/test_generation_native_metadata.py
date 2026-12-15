@@ -12,6 +12,9 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import shutil
+from types import ModuleType
+from types import SimpleNamespace
 import tracemalloc
 
 import pytest
@@ -42,6 +45,114 @@ def result():
     value = json.loads(Path(name).read_text(encoding="utf-8"))
     assert Path(value["output"]).name == "generation-native"
     return value
+
+
+def native_profile(tmp_path, result):
+    profile = tmp_path / "committed-profile"
+    profile.mkdir()
+    shutil.copyfile(LEAF / "loader.py", profile / "loader.py")
+    shutil.copytree(result["output"], profile / "generation-native")
+    receipt = json.loads((Path(result["output"]) / "build-receipt.json").read_bytes())
+    loader_path = "environments/method-extension-scientific/native_metadata/loader.py"
+    loader_row = next(row for row in receipt["inputs"] if row["path"] == loader_path)
+    committed = {loader_path: {"sha256": loader_row["sha256"]}}
+    raw = (json.dumps(committed, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    (profile / "committed-source.json").write_bytes(raw)
+    pinned = "a" * 64
+    stamp = {
+        "format": "softqp.product-runtime-custody/v2",
+        "source_kind": "committed-product-checkout",
+        "source_head": result["record"]["source_head"],
+        "manifest_sha256": pinned,
+        "source_manifest_sha256": pinned,
+        "python_sha256": pinned,
+        "base_python_sha256": pinned,
+        "python_dll_sha256": pinned,
+        "verifier_sha256": pinned,
+        "custody_module_sha256": pinned,
+        "learning_runtime_sha256": pinned,
+        "native_runtime_sha256": pinned,
+        "heldout_runtime_sha256": pinned,
+        "evaluation_runtime_sha256": pinned,
+        "controls_sha256": pinned,
+        "sdk_verify_sha256": pinned,
+        "committed_git_manifest_sha256": __import__("hashlib").sha256(raw).hexdigest(),
+        "committed_source_sha256": loader_row["sha256"],
+        "host_native": {},
+        "derived_python": {},
+        "source_receipts": {},
+        "generation_native": result["record"],
+    }
+    verify = __import__("runpy").run_path(
+        str(ROOT / "environments/method-extension-scientific/verify.py")
+    )
+    return verify, SimpleNamespace(profile=profile), stamp
+
+
+def test_adversarial_v2_profile_binds_exact_native_source_and_members(tmp_path, result):
+    verify, args, stamp = native_profile(tmp_path, result)
+    verify["validate_runtime_stamp"](stamp)
+    loader = verify["validate_generation_native_profile"](args, stamp)
+    assert loader["validate_record"](stamp["generation_native"]) is None
+    with pytest.raises(ValueError, match="unknown"):
+        verify["validate_runtime_stamp"](stamp | {"unexpected-v2-member": True})
+    for mutate in (
+        lambda value: value.__setitem__("unknown", True),
+        lambda value: value.__setitem__("source_head", "0" * 40),
+    ):
+        altered = dict(stamp)
+        altered["generation_native"] = dict(stamp["generation_native"])
+        mutate(altered["generation_native"])
+        with pytest.raises((ValueError, KeyError)):
+            verify["validate_generation_native_profile"](args, altered)
+    with (args.profile / "generation-native" / "census.dll").open("ab") as changed:
+        changed.write(b"substitution")
+    with pytest.raises(ValueError, match="member bytes"):
+        verify["validate_generation_native_profile"](args, stamp)
+
+
+def test_adversarial_policy3_campaign_budget_uses_bound_native_census(tmp_path, result, loader):
+    from pipeline.learned_comparison.generation_storage_windows import (
+        GenerationBudget3,
+        registered_census_scope,
+    )
+
+    root = tmp_path / "owned-generation"
+    root.mkdir()
+    (root / "owned.json").write_bytes(b"{}")
+    expected = result["record_sha256"]
+    with loader.Binding(Path(result["output"]).parent, result["record"],
+                        expected_record_sha256=expected) as binding:
+        census = loader.Census(binding)
+        guardian = ModuleType("softqp_runtime_custody")
+        for name in (
+            "check_source_construction", "verify_active_worker", "read_active_campaign_policy",
+            "activate_generator_slot",
+        ):
+            setattr(guardian, name, lambda *unused, **kwargs: None)
+        assert guardian.__name__ not in sys.modules
+        sys.modules[guardian.__name__] = guardian
+        try:
+            with registered_census_scope(
+                census, binding, profile_sha256="a" * 64, guardian=guardian,
+                verify_live=binding.recheck,
+            ) as capability:
+                budget = GenerationBudget3([root], output=root, protected=[])
+                original_inspect = budget.native.inspect
+                with budget.scope():
+                    def forbidden_python_observation(*unused):
+                        raise AssertionError("registered audit fell back to Python metadata observations")
+
+                    budget.native.inspect = forbidden_python_observation
+                    try:
+                        budget.check("adversarial-bound-native-census")
+                    finally:
+                        budget.native.inspect = original_inspect
+                    assert capability.budget is budget
+                    assert budget.native_census_queries > 0
+            assert capability.closed
+        finally:
+            sys.modules.pop(guardian.__name__)
 
 
 @pytest.fixture

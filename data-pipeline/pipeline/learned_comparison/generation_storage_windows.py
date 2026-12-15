@@ -1,5 +1,6 @@
 """Policy3 Windows custody and reservations; no kernel-quota claim is made."""
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
 import ctypes as C
@@ -11,12 +12,69 @@ import struct
 import sys
 import threading
 from time import monotonic
+from weakref import WeakSet
 
 from . import contracts as c
 from . import phase_inputs as phase
 
 LIMIT=8*2**30
 INVALID=C.c_void_p(-1).value
+_GENERATION_CENSUS=ContextVar('registered_generation_census',default=None)
+_ISSUED_GENERATION_BINDINGS=WeakSet()
+
+
+class _RegisteredCensus:
+    def __init__(self,census,binding,profile_sha256,guardian,verify_live):
+        self.census=census
+        self.binding=binding
+        self.profile_sha256=profile_sha256
+        self.verify_live=verify_live
+        self.guardian=guardian
+        self.guardian_api={name:getattr(guardian,name) for name in (
+            'check_source_construction','verify_active_worker','read_active_campaign_policy',
+            'activate_generator_slot')}
+        self.budget=None
+        self.closed=False
+        self.owner_thread=threading.get_ident()
+
+    def bind_budget(self,budget):
+        c.ensure(not self.closed and self.budget is None and type(budget) is GenerationBudget3,
+                 'registered native census budget binding is invalid or replayed')
+        self.budget=budget
+
+    def check(self,budget):
+        c.ensure(not self.closed and self.budget is budget and self.binding is self.census.binding
+                 and not self.binding.closed and type(self.profile_sha256) is str
+                 and len(self.profile_sha256)==64 and all(ch in '0123456789abcdef' for ch in self.profile_sha256)
+                 and threading.get_ident()==self.owner_thread
+                 and sys.modules.get('softqp_runtime_custody') is self.guardian
+                 and all(getattr(self.guardian,name,None) is callback
+                         for name,callback in self.guardian_api.items()),
+                 'registered native census capability is stale')
+        self.verify_live()
+        self.binding.recheck()
+
+
+@contextmanager
+def registered_census_scope(census,binding,*,profile_sha256,guardian,verify_live):
+    c.ensure(census is not None and getattr(census,'binding',None) is binding
+             and type(profile_sha256) is str and len(profile_sha256)==64 and callable(verify_live)
+             and not binding.closed and sys.modules.get('softqp_runtime_custody') is guardian
+             and all(callable(getattr(guardian,name,None)) for name in (
+                 'check_source_construction','verify_active_worker','read_active_campaign_policy',
+                 'activate_generator_slot'))
+             and binding not in _ISSUED_GENERATION_BINDINGS,
+             'registered native census requires an unused profile binding and live guardian')
+    _ISSUED_GENERATION_BINDINGS.add(binding)
+    capability=_RegisteredCensus(census,binding,profile_sha256,guardian,verify_live)
+    token=_GENERATION_CENSUS.set(capability)
+    try:
+        verify_live()
+        binding.recheck()
+        yield capability
+    finally:
+        capability.closed=True
+        _GENERATION_CENSUS.reset(token)
 
 class Standard(C.Structure):
     _fields_=[('allocation',C.c_longlong),('eof',C.c_longlong),('links',W.DWORD),('pending',C.c_ubyte),('directory',C.c_ubyte)]
@@ -191,6 +249,10 @@ class GenerationBudget3:
         self.total=0
         self.census_count=0
         self.census_seconds=0.0
+        self.native_census_queries=0
+        self._generation_census=_GENERATION_CENSUS.get()
+        if self._generation_census is not None:
+            self._generation_census.bind_budget(self)
         self.opened_count=0
         self.closed_count=0
         self.failure=None
@@ -414,11 +476,21 @@ class GenerationBudget3:
         started=monotonic()
         try:
             c.ensure(self.admitted,'generation storage requires explicit scope admission')
-            for path,row in self.records.items():
-                now=self.native.inspect(path,row.handle,row.directory)
-                c.ensure((now.identity,now.size,now.basic)==(row.identity,row.size,row.basic),'generation held identity/metadata changed outside an owned write')
-                if row.directory:
-                    self._namespace(path)
+            census=self._generation_census
+            if census is None:
+                for path,row in self.records.items():
+                    now=self.native.inspect(path,row.handle,row.directory)
+                    c.ensure((now.identity,now.size,now.basic)==(row.identity,row.size,row.basic),'generation held identity/metadata changed outside an owned write')
+                    if row.directory:
+                        self._namespace(path)
+            else:
+                census.check(self)
+                observed=census.census.query(tuple(self.records.values()),self.namespaces)
+                census.check(self)
+                c.ensure(observed['objects']==len(self.records)
+                         and observed['directories']==len(self.namespaces),
+                         'registered native census returned an incomplete observation')
+                self.native_census_queries+=observed['queries']
             if self.pending_frontier is not None:
                 c.ensure(not os.path.lexists(self.pending_frontier),'orphaned generation frontier pending file refused')
             value=self._cap()

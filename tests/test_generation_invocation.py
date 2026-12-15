@@ -150,10 +150,34 @@ def guardian_harness(tmp_path,monkeypatch,action):
     raw=c.canonical_bytes(dict(schema=g._CAMPAIGN_REQUEST,plan_sha256=plan['sha256']))
     policy=c.canonical_bytes(dict(schema=g._CAMPAIGN_POLICY,approval=dict(root=str(gov)),plan=plan,
                                  frontier=frontier,end=1,max_wall_seconds=60))
-    args=SimpleNamespace(source=product,campaign=True,expected_profile_sha256=profile,
+    native_record=dict(schema='softqp.generation-native/1',directory='generation-native',
+                       members={'census.dll':dict(bytes=1,sha256='b'*64)},source_head='0'*40)
+    class ExcludedBinding:
+        def __init__(self,*unused,**kwargs):
+            self.root=tmp_path/'excluded-native-profile'/'generation-native'
+            self.record=native_record
+            self.closed=False
+        def recheck(self):
+            if self.closed:
+                raise ValueError('excluded fake binding closed')
+        def close(self):
+            self.closed=True
+    class ExcludedCensus:
+        def __init__(self,binding):self.binding=binding
+    monkeypatch.setitem(namespace,'generation_native_component',lambda *unused: {
+        'Binding':ExcludedBinding,'Census':ExcludedCensus,
+        'digest':lambda raw:c.digest(raw),'canonical':c.canonical_bytes,
+    })
+    args=SimpleNamespace(source=product,profile=tmp_path/'profile',campaign=True,expected_profile_sha256=profile,
                          expected_request_sha256=c.digest(raw),run=run)
-    stamp=dict(source_head=subprocess.check_output(['git','-C',str(product),'rev-parse','HEAD'],text=True).strip())
-    held=SimpleNamespace(identify=lambda path:('source','data-pipeline/pipeline/learned_comparison/generator.py',path))
+    source_head=subprocess.check_output(['git','-C',str(product),'rev-parse','HEAD'],text=True).strip()
+    native_record['source_head']=source_head
+    stamp=dict(source_head=source_head,format='softqp.product-runtime-custody/v2',generation_native=native_record)
+    def identify(path):
+        if Path(path).name=='census.dll':
+            return ('generation-native','census.dll',('excluded','b'*64))
+        return ('source','data-pipeline/pipeline/learned_comparison/generator.py',path)
+    held=SimpleNamespace(identify=identify)
     (run/'slot-00000-ack.json').write_bytes(c.canonical_bytes(dict(ordinal=0,request_sha256=c.digest(request),
                                                        deadline_monotonic_ns=time.monotonic_ns()+29*10**9)))
     budget=GenerationBudget3([root],output=root,protected=[gov,run],frontier=gov/'frontier.json')
@@ -172,6 +196,9 @@ def guardian_harness(tmp_path,monkeypatch,action):
     monkeypatch.setattr(g,'dispatch_registered_campaign',dispatch)
     with budget.scope():
         result=execute(args,stamp,held,raw,policy,[])
+    for binding in reversed(namespace['_GENERATION_NATIVE_BINDINGS']):
+        binding.close()
+    namespace['_GENERATION_NATIVE_BINDINGS'].clear()
     assert 'softqp_runtime_custody' not in sys.modules
     assert budget.opened_count==budget.closed_count
     return result

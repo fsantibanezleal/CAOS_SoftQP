@@ -251,9 +251,11 @@ def test_committed_factory_publishes_only_after_final_checkout_check(repo, tmp_p
     destination = tmp_path / "published"
     summary = {"status": "excluded-test-only"}
 
-    def fake_build(product, work, installed, parent, support, stage, *, source_commit, receipt_options):
+    def fake_build(product, work, installed, parent, support, stage, *, source_commit, receipt_options,
+                   native_options):
         assert not destination.exists() and source_commit == commit
         assert receipt_options is None
+        assert set(native_options) == {"compiler", "sdk_root", "sdk_version"}
         source.admitted_checkout(product, source_commit)
         stage.mkdir()
         (stage / "provenance.json").write_bytes(b"excluded test profile\n")
@@ -262,13 +264,16 @@ def test_committed_factory_publishes_only_after_final_checkout_check(repo, tmp_p
         return summary
 
     monkeypatch.setattr(factory, "_build", fake_build)
+    native_options = dict(compiler=tmp_path / "cl.exe", sdk_root=tmp_path / "sdk", sdk_version="10.0.22621.0")
     if late_drift:
         with pytest.raises(ValueError, match="dirty"):
-            factory.build(root, scratch, runtime, baseline, tools, destination, source_commit=commit)
+            factory.build(root, scratch, runtime, baseline, tools, destination, source_commit=commit,
+                          native_options=native_options)
         assert not destination.exists()
         assert len(list(tmp_path.glob("published.pending-*"))) == 1
     else:
-        assert factory.build(root, scratch, runtime, baseline, tools, destination, source_commit=commit) == summary
+        assert factory.build(root, scratch, runtime, baseline, tools, destination, source_commit=commit,
+                             native_options=native_options) == summary
         assert (destination / "provenance.json").read_bytes() == b"excluded test profile\n"
         assert not list(tmp_path.glob("published.pending-*"))
     assert capsys.readouterr().out == ""

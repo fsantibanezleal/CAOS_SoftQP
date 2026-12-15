@@ -1,6 +1,7 @@
 """Build a candidate profile from exact public wheels and an owned installation."""
 import importlib.metadata as metadata
 import argparse
+import importlib.util
 from pathlib import Path
 import json
 import runpy
@@ -136,7 +137,7 @@ def validate_receipts(*, runtime, host_receipt=None, host_receipt_sha256=None,
 
 
 def _build(product, scratch, runtime, baseline, test_tools, destination, *, source_commit=None,
-           receipt_options=None):
+           receipt_options=None, native_options=None):
     receipt_fields, retained_receipts = validate_receipts(runtime=runtime, **(receipt_options or {}))
     baseline_profile = (baseline / "provenance.json").read_bytes()
     require(sha(baseline_profile) == BASELINE_SHA, "baseline profile SHA256 differs")
@@ -267,6 +268,32 @@ def _build(product, scratch, runtime, baseline, test_tools, destination, *, sour
             committed_source_sha256=sha((guard_root / "committed_source.py").read_bytes()),
             committed_git_manifest_sha256=sha(encode(committed)),
         )
+        require(type(native_options) is dict
+                and set(native_options) == {"compiler", "sdk_root", "sdk_version"}
+                and all(isinstance(native_options[key], Path) for key in ("compiler", "sdk_root"))
+                and isinstance(native_options["sdk_version"], str),
+                "committed source profile requires exact native compiler and SDK configuration")
+        builder_path = guard_root / "native_metadata" / "build.py"
+        spec = importlib.util.spec_from_file_location("softqp_committed_native_builder", builder_path)
+        require(spec is not None and spec.loader is not None, "committed native producer unavailable")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        native_scratch = scratch / ("generation-native-build-" + secrets.token_hex(8))
+        native_result = builder.build(
+            product, destination / "generation-native", native_scratch,
+            compiler=native_options["compiler"], sdk_root=native_options["sdk_root"],
+            sdk_version=native_options["sdk_version"],
+        )
+        generation_native = native_result["record"]
+        require(generation_native["source_head"] == source_commit
+                and native_result["record_sha256"] == builder.L.digest(builder.L.canonical(generation_native)),
+                "native census does not bind the selected committed source")
+    else:
+        require(native_options is None, "native census requires a committed product profile")
+        generation_native = None
+    if generation_native is not None:
+        profile["scientific_runtime"]["format"] = "softqp.product-runtime-custody/v2"
+        profile["scientific_runtime"]["generation_native"] = generation_native
     profile["parent_profile_sha256"] = BASELINE_SHA
     profile["scientific_runtime"].update(receipt_fields)
     profile["requirements_sha256"] = sha(lock)
@@ -278,10 +305,16 @@ def _build(product, scratch, runtime, baseline, test_tools, destination, *, sour
 
 
 def build(product, scratch, runtime, baseline, test_tools, destination, *, source_commit=None,
-          receipt_options=None):
+          receipt_options=None, native_options=None):
     if source_commit is None:
+        require(native_options is None, "native census is only admitted for a committed product profile")
         return _build(product, scratch, runtime, baseline, test_tools, destination,
-                      receipt_options=receipt_options)
+                      receipt_options=receipt_options, native_options=native_options)
+    require(type(native_options) is dict
+            and set(native_options) == {"compiler", "sdk_root", "sdk_version"}
+            and all(isinstance(native_options[key], Path) for key in ("compiler", "sdk_root"))
+            and isinstance(native_options["sdk_version"], str),
+            "committed profile requires native compiler and SDK options")
     require(product.is_absolute() and product.resolve(strict=True).parts == product.parts,
             "committed profile requires an exact absolute product checkout")
     require(destination.is_absolute() and destination.resolve().parts == destination.parts
@@ -302,7 +335,8 @@ def build(product, scratch, runtime, baseline, test_tools, destination, *, sourc
     # The builder's copytree creates this exclusive stage. A failed stage remains
     # diagnostic evidence; only a complete verified profile gains the final name.
     summary = _build(product, scratch, runtime, baseline, test_tools, staged,
-                     source_commit=source_commit, receipt_options=receipt_options)
+                     source_commit=source_commit, receipt_options=receipt_options,
+                     native_options=native_options)
     from committed_source import admitted_checkout
 
     admitted_checkout(product, source_commit)
@@ -315,6 +349,9 @@ if __name__ == "__main__":
     for name in ("product", "scratch", "runtime", "baseline", "test_tools", "destination"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--source-commit")
+    parser.add_argument("--native-compiler", type=Path)
+    parser.add_argument("--native-sdk-root", type=Path)
+    parser.add_argument("--native-sdk-version")
     for name in ("host_receipt", "derived_receipt", "derived_profile", "derived_source"):
         parser.add_argument("--" + name.replace("_", "-"), type=Path, required=True)
     for name in ("host_receipt_sha256", "derived_receipt_sha256", "derived_profile_sha256"):
@@ -327,5 +364,9 @@ if __name__ == "__main__":
                      "derived_profile", "derived_profile_sha256", "derived_source")
     result = build(args.product, args.scratch, args.runtime, args.baseline, args.test_tools, args.destination,
                    source_commit=args.source_commit,
-                   receipt_options={name: getattr(args, name) for name in receipt_names})
+                   receipt_options={name: getattr(args, name) for name in receipt_names},
+                   native_options=(None if args.source_commit is None else {
+                       "compiler": args.native_compiler, "sdk_root": args.native_sdk_root,
+                       "sdk_version": args.native_sdk_version,
+                   }))
     print(json.dumps(result, sort_keys=True))
