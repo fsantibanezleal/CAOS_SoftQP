@@ -2,7 +2,6 @@
 from hashlib import sha256
 import importlib
 import json
-from pathlib import Path
 
 
 def warm_imports():
