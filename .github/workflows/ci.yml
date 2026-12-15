@@ -22,26 +22,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the version check compares VERSION with the latest tag
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install the web dependencies (the SDD guard validates the executive view against the shell's installed schema)
         run: cd frontend && npm ci
-      - name: Install the schema validator (the SDD guard and the planted-defect suite)
-        run: pip install jsonschema==4.26.0
+      - name: Install the pinned CI tools once
+        run: python -m pip install -r requirements-ci.txt
       - name: Lint
-        run: pip install ruff==0.15.18 && ruff check data-pipeline tests scripts app
+        run: ruff check data-pipeline tests scripts app
       - name: The workflows parse
         run: |
-          pip install pyyaml==6.0.2
           python -c "import sys, yaml, pathlib; [yaml.safe_load(p.read_text()) for p in pathlib.Path('.github/workflows').glob('*.yml')]; print('workflows: OK')"
       - name: CONTRACT 2, manifests and artifacts consistent
         run: python scripts/check_artifacts.py
@@ -69,7 +70,6 @@ jobs:
         run: python scripts/check_tech_matrix.py
       - name: The separate coupled study environment matches its protocol
         run: |
-          pip install packaging==26.3
           python scripts/check_coupled_requirements.py
       - name: Owned numerical float constants declare their quantity and unit (static AST only)
         run: python scripts/check_unit_constants.py
@@ -85,7 +85,7 @@ jobs:
       - name: The readiness document is current with the catalog and the bake (ADR-0080)
         run: python scripts/check_readiness.py
       - name: Every committed document valid against its schema file (ADR-0080)
-        run: pip install jsonschema==4.26.0 && python scripts/check_documents.py
+        run: python scripts/check_documents.py
       - name: Rows still served by a provider (listed while building; none on main)
         run: |
           set +e
@@ -104,7 +104,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - name: Did this push change a guard
@@ -122,11 +122,11 @@ jobs:
           else
             echo "guards=false" >> "$GITHUB_OUTPUT"; echo "no guard changed: the planted-defect suite is not run"
           fi
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.changed.outputs.guards == 'true'
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.changed.outputs.guards == 'true'
         with:
           node-version: 22
@@ -147,13 +147,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install
@@ -170,8 +170,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Base-integrity guards (the regressions this archetype forbids; a model file a catalog row declares is admitted, 0.09.000)
