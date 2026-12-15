@@ -178,11 +178,11 @@ def test_adversarial_instantiate_removes_the_template_own_tests_and_says_so(tmp_
     assert "tests/template" not in (copy / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     source = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     generated = (copy / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    prefix = "pip install pytest==9.1.1 && python -m pytest "
     def commands(text):
         return re.findall(r"^\s*run: (.*python -m pytest.*)$", text, re.M)
-    assert commands(source) == [prefix + "tests/adversarial -q", prefix + "tests/template/adversarial -q"]
-    assert commands(generated) == [prefix + "tests/adversarial -q"]
+    assert commands(source) == ["python -m pytest tests/adversarial -q",
+                                 "pip install pytest==9.1.1 && python -m pytest tests/template/adversarial -q"]
+    assert commands(generated) == ["python -m pytest tests/adversarial -q"]
     assert "  template-plants:" not in generated and "TEMPLATE-ONLY PLANTS" not in generated
     assert "python -m pytest -q" not in generated
     assert "  product-plants:" in generated
