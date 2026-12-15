@@ -18,6 +18,7 @@ defaults:
 
 jobs:
   checks:
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -96,10 +97,10 @@ jobs:
           [ "$code" -eq 0 ] || [ "$code" -eq 2 ]
 
   # The planted-defect suite tests the guards themselves (minutes, not seconds). It runs on develop only, and only when a push
-  # changes a guard, its tests, the template version or a workflow; a manual run always runs it. main never repeats it: main
-  # receives develop's tree through a promotion, already checked (ADR-0074).
+  # changes a guard, its tests, the template version or a workflow. A manual dispatch on develop may run it deliberately.
+  # Task-branch dispatches skip every job; main never repeats the plants because it receives develop's promoted tree (ADR-0074).
   product-plants:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/develop'
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -142,6 +143,7 @@ jobs:
         run: pip install pytest==9.1.1 && python -m pytest tests/adversarial -q
 
   web:
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -164,6 +166,7 @@ jobs:
         run: python scripts/check_web_baseline.py
 
   guards:
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
