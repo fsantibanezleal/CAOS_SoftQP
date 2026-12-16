@@ -3,13 +3,13 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/fsantibanezleal/CAOS_SoftQP/ci.yml?branch=main&label=CI)](https://github.com/fsantibanezleal/CAOS_SoftQP/actions)
 [![License](https://img.shields.io/github/license/fsantibanezleal/CAOS_SoftQP)](LICENSE)
 [![Version](https://img.shields.io/github/v/tag/fsantibanezleal/CAOS_SoftQP?label=version&sort=semver)](https://github.com/fsantibanezleal/CAOS_SoftQP/tags)
-**The [research-preview releases](https://github.com/fsantibanezleal/CAOS_SoftQP/releases) are available at the [verified public workbench](https://fsantibanezleal.github.io/CAOS_SoftQP/).** Both registered timing-improvement criteria remain unsuccessful; deployment establishes availability, not scientific qualification or operational benefit. The served build identifies its exact version and commit in `build.json`.
+**Product URL: [https://softqp.fasl-work.com/](https://softqp.fasl-work.com/).** The [research-preview releases](https://github.com/fsantibanezleal/CAOS_SoftQP/releases) preserve two historical timing studies. Both registered timing-improvement criteria remain unsuccessful; deployment establishes availability, not scientific qualification or operational benefit. The served build identifies its exact version and commit in `build.json`.
 
 [Software archive, latest version](https://doi.org/10.5281/zenodo.23891595) · [native LaTeX sources](manuscripts/README.md)
 
-Explore seven soft-constraint QP methods and the evidence from two timing studies.
+Study seven historical soft-constraint QP methods, and use twelve implementations through the public SDK. The historical replay and the prospective full learned-method comparison have separate evidence boundaries.
 
-*Explora siete métodos para QP con restricciones blandas y la evidencia de dos estudios de tiempos.*
+*Estudia siete métodos históricos para QP con restricciones blandas y usa doce implementaciones mediante el SDK público. La reproducción histórica y la comparación completa con métodos aprendidos tienen alcances de evidencia separados.*
 
 ## Areas
 
@@ -20,7 +20,7 @@ The repository by area: its folder, whether the area is active or dormant, and w
 | Web | [`frontend/`](frontend/) | active | The workbench and the documentation routes on the shared shell. Build and test: `cd frontend && npm ci && npm run build && npm test`. |
 | API | [`app/`](app/) | dormant: this solution does not require it at the moment | Ships dormant; activation is [guide 04](docs/guides/04_run-the-api.md). |
 | Core pipelines | [`data-pipeline/`](data-pipeline/) | active | The named pipeline stages and the bake: `./scripts/precompute.sh all --output OUTPUT`. See [data-pipeline/README.md](data-pipeline/README.md). |
-| Packages | (PyPI) [softqp 0.1.0](https://pypi.org/project/softqp/0.1.0/) and [0.2.0](https://pypi.org/project/softqp/0.2.0/) | active: separate pinned ordinary and advanced-teaching profiles | The separate [native engine](https://github.com/fsantibanezleal/CAOS_SoftQP_Engine) owns the implementation. The app uses SDK1; the [advanced lesson](notebooks/en/01-soft-constraint-decisions/05-directional-group-peaks.ipynb) explicitly isolates SDK2. Public-index distribution and installation are verified. |
+| Packages | (PyPI) [softqp 0.3.0](https://pypi.org/project/softqp/0.3.0/) and [0.2.0](https://pypi.org/project/softqp/0.2.0/) | active: separate pinned ordinary and advanced-teaching profiles | The separate [native engine](https://github.com/fsantibanezleal/CAOS_SoftQP_Engine) owns the implementation. The current default client pins SDK 0.3.0. The [advanced lesson](notebooks/en/01-soft-constraint-decisions/05-directional-group-peaks.ipynb) explicitly isolates SDK2. Public-index distribution and installation are verified. |
 | Notebooks | [`notebooks/`](notebooks/) | active | The didactic notebooks in English and Spanish, by topic and level. Run: `./scripts/setup.sh --notebooks`, then `python scripts/run_notebooks.py`. Guide: [guide 08](docs/guides/08_notebooks.md). |
 | Data | [`data/`](data/) | active | The committed derived artifacts and the sources with their licence classes. |
 | Contracts | [`docs/contracts/`](docs/contracts/) | active | The contract catalog and the schemas. |

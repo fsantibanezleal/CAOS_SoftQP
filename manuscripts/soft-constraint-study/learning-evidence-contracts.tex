@@ -1,0 +1,331 @@
+\subsection{Supervised native run and projection}\label{sec:wire-learning-native-run}
+The supervised native worker solves reference candidates before assigning
+native labels. It emits a schema 1.0.0 run inventory, typed native attempts
+and phase-local projection. The consuming reader independently reopens the
+scoped inventory and each expected row, then reconciles the roles, ordered
+inputs, attempt result digests and worker identity. An attempt carries the
+reference evaluations, a cold solve where admissible, memory in bytes, and
+the reason for a missing or rejected result. The problem, maps and metric
+scales determine the units of its decision, signed dual and objective.
+The role projection can carry failed rows. Counting only successful solves
+would change which source frames supply labels. If the native run lacks
+independent ancestry, its files cannot authorize reading a later phase.
+Table~\ref{tab:wire-learning-native-run} shows the three variants, which
+must be read in their proper role. A real supervised software fixture
+exercises each boundary under explicit exclusion from scientific evaluation.
+A role projection retains the same fixed source-frame inventory when a worker reports failure.
+
+\subsection{Supervised training run}\label{sec:wire-learning-training-run}
+The supervised training worker writes a schema 1.0.0 nominal run or
+failure record for training, resume, selected-checkpoint export and
+independent reproduction. The run records train and validation phase
+identities, source, runtime and preflight digests, method, seed, ordered
+heads, checkpoint and snapshot references, resource observations and the
+prior run if resumed. Elapsed duration is in seconds, memory quantities
+are bytes and numeric model and optimization scalars are dimensionless.
+Checkpoints and optimizer snapshots point to exact typed data, so matching
+a printed epoch is insufficient to reproduce a training frontier. A
+failed training stage remains a disposition with its reason and usable
+evidence where permitted. The frozen model exporter refuses a missing
+selected checkpoint, unavailable head or unrelated run. Table
+\ref{tab:wire-learning-training-run} identifies the fields that make the
+complete saved run independently reopenable. Excluded controls exercise
+actual fitting, numeric optimizer resume and verification; they do not
+produce the real three-seed fit.
+An epoch score measures the fitted objective on a particular validation role,
+while fit eligibility depends on separate role isolation.
+
+\subsection{Frozen inference payload}\label{sec:wire-learning-frozen-inference}
+The selected-checkpoint exporter writes a schema 1.0.0 immutable
+inference payload, linking the method, seed and scope with the training
+run, selection, population and preflight. The model loader reads the
+checkpoint reference and exact selected numeric weights. Arrays are
+binary64 model coordinates with shape and byte length carried through
+their referenced objects. A seed counts a paired model replication
+and is not a random seed to use for filling absent weights. The
+selected initialization identities document the relation to the
+actual fit, including which heads were selected. Missing final weights,
+unverifiable ancestry or nonmatching byte counts make the frozen model
+unavailable. The payload avoids granting model readers access to all
+train or validation sources. Table~\ref{tab:wire-learning-frozen-inference}
+defines the typed storage and trust references. The excluded fixture
+shows that a selected model can be reopened without either fitting
+role, while its fixture purpose excludes it from the scientific
+population.
+The export carries a frozen identity and can be independently consumed even
+when the training job directories are absent.
+
+\subsection{Role-local calibration record}\label{sec:wire-learning-stream-calibration}
+A role-local worker writes a schema 1.0.0 calibration record against
+the exact frozen checkpoint and calibration phase. Consumers match
+calibration, source population, runtime, preflight and method seed
+before admitting predictions. The record links the worker and
+observations, reports resource quantities in their clock and memory
+units and carries selected values and a disposition. Graph probabilities,
+threshold, F1 and calibration-quality measures are dimensionless;
+mask and observation totals are counts. Learned OSQP uses the explicit
+not-applicable branch. A failed graph calibration can retain its
+reason and manifest while supplying no threshold. An absent threshold
+blocks this graph model instead of selecting one from test masks or
+another model seed. The schema fields in Table
+\ref{tab:wire-learning-stream-calibration} make the checkpoint link
+and applicability inspectable. The actual software control excludes
+fit payloads during calibration. It illustrates role isolation
+without demonstrating a science-qualified threshold.
+The reader checks checkpoint-specific calibration identity, so even a
+numerically identical threshold from an unrelated fit cannot replace the
+required calibration artifact.
+
+\subsection{Frozen inference preprocessing}\label{sec:wire-learning-inference-preprocessing}
+The training exporter publishes frozen preprocessing only after the
+selected checkpoint is known. The evaluation bundle reader independently
+reopens the \path|softqp.r4.inference-preprocessing/1| artifact, its
+method-and-seed identities, ordered heads and arrays for the applicable
+normalizer or class statistics. The means and scales inhabit the
+dimensionless lifted coordinate system. Counts, tensor lengths, head
+shapes and digests are metadata. The loader can compare those digests
+and numeric coordinates against their fixed ancestry without re-estimating
+on the held-out data. Graph inference needs the graph-specific class
+evidence appropriate to its training route, while the OSQP inputs must
+recover the ordered train-derived head normalization. Missing final
+checkpoint or failed export leaves preprocessing unavailable. A changed
+normalizer digest refuses loading even with a well-formed outer model
+bundle. Table~\ref{tab:wire-learning-inference-preprocessing} details
+the field structure. The committed example is an excluded software
+projection and carries no scientific held-out qualification.
+The reconstruction checks the exact order of features and heads before using any stored parameter.
+
+\subsection{Evaluation model bundle}\label{sec:wire-learning-evaluation-model-bundle}
+The calibration export stage pairs the frozen preprocessing with the
+correct calibration disposition and scope digest. The
+\path|softqp.r4.evaluation-model-bundle/1| reader receives independent
+model trust and checks the declared file identities before inference.
+Method, seed, protocol, population and preflight ties describe exactly
+which pairing a trial can use. Digital digests are identifiers. The
+graph threshold is dimensionless and bound to the calibration of that
+model. OSQP explicitly retains null threshold and not-applicable
+calibration. Linking a graph threshold merely by file name could apply
+a valid number to incompatible weights even if it lies on the same
+grid. An unavailable or failed model bundle cannot initialize the
+learned trial. If independently evidenced, its status still occupies
+the eligible method slot. Table~\ref{tab:wire-learning-evaluation-model-bundle}
+defines the possible dispositions and references. Software tests reopen
+both model families without exposing the original fit jobs or phase
+roots at inference.
+The consuming bundle reader opens numeric bytes against the expected roster
+before using any learned output.
+
+\subsection{Evaluation model failure}\label{sec:wire-learning-evaluation-model-failure}
+The roster publisher consumes independently pinned failure and evidence
+bytes before accepting an unavailable model in a science-shaped roster.
+The \path|softqp.r4.evaluation-model-failure/1| fields bind the method,
+seed, evidence digest, failed stage, state and reason against common
+preflight, population and protocol identities. Those fields are
+categorical, identifiers or counts. They carry neither a predicted
+optimizer nor elapsed cost for a missing solve. The roster reader
+reopens the upstream evidence independently so a fabricated model
+disposition cannot remove a difficult combination from the analysis.
+An absent record or mismatching evidence halts that roster's admission.
+A valid missing or failed record remains visible in the eligible
+denominator. The shape in Table
+\ref{tab:wire-learning-evaluation-model-failure} makes that possible
+without assigning nominal weights or an inferred threshold. The
+excluded roster case tests preservation and refusal. It gives no
+evidence that the same model combination will fail in a genuine fit.
+A producer cannot declare a missing model based on an absent local path without
+the independently scoped failure evidence.
+
+\subsection{Evaluation model roster}\label{sec:wire-learning-evaluation-model-roster}
+The publisher derives an ordered method-and-seed roster for held-out
+admission. The \path|softqp.r4.evaluation-model-roster/1| format binds
+the shared protocol, population and preflight digests and exact
+ordered entries. Each entry refers to independently validated
+available or unavailable model evidence. The two methods and three
+network seeds imply six entries. Seed values, order and references
+are unitless metadata. The reader cannot substitute a later seed
+for a difficult learned fit, or accept a checkpoint calibrated
+against another model. An omitted slot prevents admission, whereas
+an explicit and independently proven failed slot preserves the
+eligible missing observations. The same inventory identifies which
+preprocessing must be available without carrying raw train samples
+into evaluation. Table~\ref{tab:wire-learning-evaluation-model-roster}
+shows the required entry structure. The excluded fixtures exercise
+complete rosters, swapped order and absent ancestry. They do not
+count toward any of the six genuine trained or calibrated dispositions.
+Independent disposition references permit inclusion of the predeclared model
+denominator while preventing unrestricted checkpoint selection.
+
+\subsection{Registered held-out slot inventory}\label{sec:wire-test-slot-index}
+The independently pinned registration inventory supplies the
+\path|softqp.test-slot-index/1| rows to held-out admission. They
+identify sources and exact slots before a numerical reader opens
+them. Family, regime, source identities, source entropy and frame
+ordering encode an inventory of physical inputs. Expected slot
+counts and frame indices are unitless. Physical coefficients and
+their units live in the referenced source and frame artifacts.
+The admission process rederives the registered domain and verifies
+that each indexed row matches the expected identity instead of
+accepting arbitrary additional or replacement cases. If any required
+slot is absent or foreign, the projection cannot be materialized
+from assumed samples. Table~\ref{tab:wire-test-slot-index} specifies
+the schema's boundaries for the typed index. The excluded test
+builds and pins its own slot index. That input is suitable for
+admission and refusal checks, and cannot stand in for the real
+held-out population.
+The registered frame order also fixes how previous-state controls can retain
+their predecessor within a trajectory.
+
+\subsection{Test input projection}\label{sec:wire-test-input-projection}
+The held-out materializer writes the
+\path|softqp.test-input-projection/1| artifact after checking the
+registered slots and admitted model roster. The confined test
+reader checks the test role, row inventory, P0 and P1 phase
+identities, exact records, roster and scope before dispatching a
+native solve. The fields are categorical role, counts, ordered
+references and content hashes. Physical units are recovered from
+the canonical original-space inputs rather than inferred from
+the version of the projection. An incompatible combination
+retains its eligibility information, and a missing source cannot
+be filled with a fixture or a new synthetic draw. Preventing this
+substitution keeps the data population fixed during evaluation.
+Table~\ref{tab:wire-test-input-projection} shows how the row set and
+its identity are retained. The available test fixture verifies
+actual pairing and refusal with excluded inputs. The genuine
+projection still depends on the independently admitted source
+population and fit closure.
+A valid source elsewhere in the case inventory is insufficient when the active
+projection does not admit its role.
+
+\subsection{Held-out native run}\label{sec:wire-test-native-run}
+The test-native supervisor writes
+\path|softqp.test-native-run/2| from role-local workers. The
+reader reopens the manifest against the exact test projection,
+population, roster, registered inventory, runtime profile and
+scope before elevating native observations to proof inputs.
+Worker identities, ordered rows and role fields have no
+physical unit. Numeric effort and solutions have their respective
+time, memory and case units in the rows they reference. The
+run inventory can retain an unsuccessful attempt so that
+ordinal identity does not disappear when a solver exits without
+a solution. An absent or foreign run seal prevents projection
+of a trusted native proof. Repeating a native solve on a
+differently interpreted frame would return different evidence
+even when the input dimensions happened to match. Table
+\ref{tab:wire-test-native-run} defines the inventory and workers.
+Existing positives execute native code on the excluded software
+population under constrained access.
+The role-local run binds the same roster used by candidate dispatch, so native
+reference status cannot authorize a model change.
+
+\subsection{Held-out native attempt}\label{sec:wire-test-native-attempt}
+An owned native test worker emits
+\path|softqp.test-native-attempt/2| at one exact population
+index. The test-native reader and proof interface check its
+generation, original identity, ordered reference outcomes,
+cold status, label evidence and explicit reason. Values in
+the reference and candidate carry their originating model
+or normalized coordinates, raw byte identity, elapsed time
+and integer counts. The consumer retains the raw multiplier
+and its exact signed zero where applicable. A sign-normalized
+replacement could change the captured technical evidence
+while leaving a numeric threshold comparison unchanged.
+A failed oracle carries a reason and no accepted target.
+Thus an unavailable row remains in the prescribed index.
+Table~\ref{tab:wire-test-native-attempt} specifies the actual
+fields. The excluded controls exercise native interpretation
+and check that raw values can be reopened without silently
+normalizing the recorded representation. They do not establish
+the result of any registered test-source solve.
+The tight reference fields are distinct from the same-frame cold solve used to derive a graph target.
+
+\subsection{Held-out native proof}\label{sec:wire-test-native-proof}
+The native projection binds
+\path|softqp.test-native-proof/2| to the test projection,
+the native run digest and the exact roster. Candidate
+dispatch reads only the validated test-local numerical
+references from the sealed scope. The schema fields are
+identities, fixture state and ordered proof records, with
+their referenced numerical measurements retaining their
+declared units. The proof does not reassign a frame to
+another split. It enables checking every reference row
+against the already admitted source. Any missing proof,
+foreign role or altered native bytes denies candidate
+access. Explicitly failed native cases can still occupy
+their prescribed proof positions. Table
+\ref{tab:wire-test-native-proof} records the nested identities
+used for the independent reopen. The positive software
+exercise starts from an excluded roster and actually uses a
+native worker, but grants no general permission to open the
+real test role or to report a scientific comparison.
+The reader verifies every exact expected record and cannot accept a proof
+assembled from successful attempts alone.
+
+\subsection{Held-out trial record, first wire format}\label{sec:wire-learning-heldout-trial-receipt} % voice-ok: exact wire identifier or LaTeX label
+The external parent produces
+\path|softqp.r4.heldout-trial-receipt/1| after observing the % voice-ok: exact wire identifier or LaTeX label
+owned worker. Exact key, ordinal, request, policy, profile,
+nonce, process identifier, child evidence digest and parent
+clock values bind the observed result to one experiment
+slot. Release, observation and full cost use monotonic
+nanoseconds. They are elapsed computational quantities rather
+than model forecast times. The reader verifies the pinned
+digest and derives cost from the observed child evidence
+instead of trusting a timing value printed by a worker.
+Missing, late or unverifiable observations cannot carry
+an accepted finite cost, and the eligible slot remains.
+Table~\ref{tab:wire-learning-heldout-trial-receipt} gives the % voice-ok: exact wire identifier or LaTeX label
+legacy structure. Owned-worker controls exercise deadline and
+missing-state handling. The first wire format remains
+independently admissible for its existing evidence, alongside
+the separate candidate record structure.
+Exact workload and release order are part of the timed observation. A scheduled
+but unobserved or deadline-exceeding child therefore retains a failure without
+a replacement execution under the old ordinal.
+
+\subsection{Candidate trial record, second wire format}\label{sec:wire-candidate-trial-receipt} % voice-ok: exact wire identifier or LaTeX label
+The candidate broker emits
+\path|softqp.r4.heldout-trial-receipt/2| for candidate % voice-ok: exact wire identifier or LaTeX label
+validation. Its schema 2.0.0 retains the expected
+key and ordinal, request, policy and runtime profile,
+nonce and process identity, parent release and observation
+times, exact frame identity and content-addressed numeric
+reference. The timer values are monotonic nanoseconds.
+The numeric file contains solver and evaluator fields
+whose units follow the case or metric definition. The
+reader reopens the native and frame evidence and validates
+numeric contents rather than relying on shape alone.
+Late or missing evidence retains a failure even if an
+unowned file claims a valid solution. An excluded fixture
+cannot become a registered record by replacing a digest.
+Table~\ref{tab:wire-candidate-trial-receipt} shows the % voice-ok: exact wire identifier or LaTeX label
+new evidence links. The two record versions coexist,
+and the excluded R3 and R4 records exercise the
+schema 2 shape without establishing eligible scientific
+measurements.
+The numeric evidence is independently reopened before computing matched cost,
+rather than trusting a standalone record with a plausible duration.
+
+\subsection{Candidate export and matched evidence}\label{sec:wire-candidate-export}
+The staging writer derives
+\path|softqp.r4.candidate-export/1| from independently
+checked status, diagnostic, startup and amortization
+artifacts. The export reader reopens each reference,
+checks population, schedule and frontier identity,
+reconstructs denominators, and verifies both matched
+hypothesis blocks. The schema version is 1.0.0.
+Startup and amortization times use the declared clock
+units, while the effect estimates and interval bounds
+are dimensionless and the counts exact integers.
+Completeness of the matrix, diagnostics and timing are
+independent fields. An interrupted or incomplete
+comparison can preserve the applicable evidence and
+null effect values. Excluded fixture evidence cannot
+set scientific qualification even if the entire fixture
+matrix is present. The fields in Table~\ref{tab:wire-candidate-export}
+make those conditions checkable, including the startup
+group. The excluded exports exercise exact sharding,
+dispositions and recomputation without supporting a
+claim about the performance of either learned initializer.
+The archived shape includes startup independently of trial outcome, so a
+complete matrix does not prove startup coverage.
+

@@ -1,5 +1,7 @@
 # Independent verification of the published native manuscripts
 
+> **Historical review; superseded for the current paper.** This dated record applies only to the exact version and bytes named below. The current native-LaTeX preprint is [v0.03.000](https://doi.org/10.5281/zenodo.24889634), identified by the [publication mirror receipt](publication-v0.03.000.json). No historical approval is reissued or extended.
+
 Both new manuscript versions passed independent anonymous public verification. Their complete public PDF bytes equal the exact native LaTeX documents accepted after source, mathematics, evidence and all-page review. The public records contain the correct separate Technical report and Preprint identities.
 
 | Published document | Version | Pages | Full bytes | SHA256 |

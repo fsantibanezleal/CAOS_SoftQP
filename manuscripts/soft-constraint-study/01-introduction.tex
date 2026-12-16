@@ -32,6 +32,16 @@ compact epigraph express the grouped objective exactly~\cite{daqp,gsp,elasti}.
 The computational question is narrower: does a particular original-row proximal
 implementation reduce the cost of solving the same mathematical problem?
 
+The twelve implemented methods also include Clarabel, ProxQP and PIQP on
+the same lifted quadratic objectives. Two additional routes predict an
+initial primal and dual state for OSQP or a working set for DAQP. The
+prediction changes the starting state while leaving the native objective,
+constraints and original-space checks fixed. The two learning routes have
+their own data isolation and matched cold and previous-state controls.
+Software execution checks and available native backends establish the
+implementation scope. The elapsed cost and generalization of learned
+initialization require the separately specified held-out comparison.
+
 Two completed studies answer that question negatively for their registered
 primary criteria. The first contains 456 seeded instances and retains 11592
 accepted and 7560 incompatible measured observations. Its 168 accepted held-out

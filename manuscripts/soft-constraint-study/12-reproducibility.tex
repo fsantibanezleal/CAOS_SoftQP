@@ -46,8 +46,47 @@ outputs, temporary files and scientific environments use external role
 roots. No secret token or private operational dataset is required to read
 the scientific inputs or reconstruct the published figures and tables.
 
+The additional comparators use the public
+\href{https://pypi.org/project/softqp/0.3.0/}{SoftQP SDK 0.3.0}.
+Table~\ref{tab:extended-sdk} identifies the prospective backend
+profile and interfaces. The three official comparator interfaces
+form their exact sparse hard lift before invoking native packages.
+The learned routes pair the CPU model files with ordered physical
+recovery. The Windows runtime verifier binds exact dependency and
+source files, binary origins and independently scoped process
+ownership. An installed profile record describes that profile at
+its checked source, rather than certifying another checkout,
+training population or release.
+
+\begin{table}[htbp]\centering\small
+\caption{Software entry points and backend pins used by the additional comparison methods on the separate offline CPU evaluation path.}\label{tab:extended-sdk}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}\toprule
+Route & SDK module and call & Backend dependency\\\midrule
+Sparse comparison & \path|softqp.comparators|, \path|ComparatorSession.solve| & Clarabel 0.11.1, ProxSuite 0.7.2, PIQP 0.6.4\\
+Learned OSQP & \path|softqp.learning|, \path|solve_osqp| & Stock OSQP 1.1.3 and CPU binary64 model\\
+Learned DAQP & \path|softqp.learning|, \path|solve_daqp| & DAQP 0.10.3 and PyTorch Geometric 2.8.1\\\bottomrule
+\end{tabularx}
+\end{table}
+
+The exact learning field appendix and one-to-one source labels can be
+verified externally from the product checkout with the following
+commands. The output path is a fresh directory outside the repository.
+They use JSON Schema and the native LaTeX build, without materializing a
+scientific dataset or running candidate evaluation.
+\begin{verbatim}
+python manuscripts/soft-constraint-study/generate_learning_fields.py
+python scripts/check_manuscript_depth.py --only soft-constraint-study
+python manuscripts/soft-constraint-study/build.py --output OUT
+\end{verbatim}
+Use the generator's \path|--write| option only when re-deriving the
+field projection from the actual catalog and schema bytes. The snapshot
+of the report's figure and historical result inputs is unchanged.
+The additional dataflow figure is typeset directly from vector
+LaTeX primitives. Its arrows refer to the named stages and contracts
+and carry no observed numerical quantities.
+
 \paragraph{Declaration of generative AI use.}
-Generative AI tools assisted source synthesis, mathematical checking,
-implementation and drafting. Numerical and editorial claims were checked
-against independent formulations and preserved computational evidence.
-Responsibility for the work rests with the named author.
+Generative AI tools were used for source synthesis, mathematical checking,
+implementation and drafting. All content was reviewed and verified through
+the mathematical, computational and independent-review checks described
+here. The named author takes full responsibility for the work.

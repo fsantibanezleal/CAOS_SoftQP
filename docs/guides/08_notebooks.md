@@ -1,8 +1,8 @@
 # Worked SoftQP notebooks
 
-The notebook set teaches the optimization methods through actual public package calls, equations and interpreted results. It is not a pipeline launcher, a validation suite or a viewer of baked JSON. The [English index](../../notebooks/en/README.md) and [Spanish index](../../notebooks/es/README.md) share five relative paths. The [coverage map](../../notebooks/coverage.json) connects the entire declared tool to those lessons.
+The notebook set teaches the optimization methods through actual public package calls, equations and interpreted results. It is not a pipeline launcher, a validation suite or a viewer of baked JSON. The [English index](../../notebooks/en/README.md) and [Spanish index](../../notebooks/es/README.md) share ten relative paths (twenty notebooks in total). The [coverage map](../../notebooks/coverage.json) connects the entire declared tool to those lessons.
 
-## The five questions
+## The ten questions
 
 | Lesson | Method and question | Actual input and result |
 |---|---|---|
@@ -11,19 +11,26 @@ The notebook set teaches the optimization methods through actual public package 
 | Published implementations | Which methods represent the same requested objective? | Matched inputs passed to explicit lifting, generalized projection, DAQP, FlexQP and ElastiQP within their actual assumptions; incompatible formulations remain explicit |
 | Side-specific projection | How do asymmetric prices affect computation and the registered paired finding? | Real asymmetric and lifted package calls, controlled Hessian conditioning, original-space errors and the complete frozen primary endpoint |
 | Directional peaks | How do a shared directional price and reciprocal row-unit conversion affect the solution? | A guarded SDK2 call to native, epigraph and row-split methods; quadratic incompatibility, directional policy sweep, physical covariance and the separately accepted negative study summary |
+| Signed conic multipliers | Why does the price change sign when the battery reaches the opposite cap? | Matched signed duals through the public Clarabel adapter, original-space stationarity and a cap sweep |
+| Proximal dispatch prices | When does a preferred cap hold dispatch at its kink? | The public ProxQP adapter, changing linear penalties and admissible dispatch branches |
+| Matched PIQP backends | Do sparse backends agree when two converters share one alarm? | Public matched backends, original-space checks and excluded examples of held-out inputs, timing receipts and export/recovery semantics |
+| Learned OSQP initialization | Does a fitted first iterate reduce native solver work as active caps change? | A separate guarded educational fit, numeric validation-checkpoint selection, verified inference, cold/previous-state comparisons and excluded factored-source/feature/training examples |
+| Predicted DAQP working sets | Which predictions reach the native solver, and when can it discard them? | A guarded graph fit, source-separated calibration, admitted working-set masks and excluded native-label/model-roster examples |
 
 A result table is read immediately after the cell that computes it. A figure states its axes and units and is followed by an explanation of the observed regime, what cannot be inferred and what follows. Fresh educational solves are not additional observations in either registered timing campaign. The original 456-instance result and directional 210-instance study retain their inputs, populations and negative conclusions.
 
 ## Environment and source boundaries
 
-Use Python 3.12 and the exact ordinary requirements in `notebooks/requirements.txt`. The ordinary lessons use the published `softqp==0.1.0` distribution. The directional lesson keeps that kernel and calls the separately pinned `softqp==0.2.0` teaching environment through the existing guarded process boundary. It never replaces the ordinary kernel package or recreates the solver inside a notebook. The setup cell prints package versions; installation instructions are explanatory shell blocks, never notebook execution cells.
+Use Python 3.12 and the exact ordinary requirements in `notebooks/requirements.txt`. The ordinary lessons use the published `softqp==0.3.0` distribution. The directional lesson keeps that kernel and calls the separately pinned `softqp==0.2.0` teaching environment through the existing guarded process boundary. It never replaces the ordinary kernel package or recreates the solver inside a notebook. The setup cell prints package versions; installation instructions are explanatory shell blocks, never notebook execution cells.
 
-The ordinary runtime is the external target of `.venv-notebooks`. Set the external temporary root in `CAOS_TEMP_ROOT`; on Windows set `TEMP` and `TMP` to that same task root so Jupyter connection files also stay outside the repository and system temporary directory. Set `SOFTQP_COUPLED_PYTHON` to the independently provisioned direct SDK2 interpreter for the final lesson. Its admitted source/package fingerprints, isolated startup, bounded output and owned-tree cleanup remain mandatory. The teaching caller allows180 seconds for complete cold startup, imports and the three-method solve; this does not change a registered campaign deadline or performance claim.
+The runner selects the external `.venv-lessons` runtime under `CAOS_VENVS_ROOT`. Setup provisions `.venv-coupled-lessons` as a separate auxiliary runtime, never as the ordinary notebook kernel. Set the external temporary root in `CAOS_TEMP_ROOT`; on Windows set `TEMP` and `TMP` to that same task root so Jupyter connection files also stay outside the repository and system temporary directory. Set `SOFTQP_COUPLED_PYTHON` to the independently provisioned direct SDK2 interpreter for the directional lesson in the first topic. Its admitted source/package fingerprints, isolated startup, bounded output and owned-tree cleanup remain mandatory. The teaching caller allows180 seconds for complete cold startup, imports and the three-method solve; this does not change a registered campaign deadline or performance claim.
 
-From the repository root:
+The two learned-initialization pairs also require the separate Windows AMD64 CPython 3.12 educational environment `.venv-notebooks-current`. Set `SOFTQP_EDUCATIONAL_PYTHON` to its direct interpreter. The [educational CPU wheel lock](../../notebooks/educational-cpu.lock) binds every wheel URL and SHA-256; follow the [notebook setup instructions](../../notebooks/README.md#learned-initialization-exercises) to create it with native CPython and install the hash-pinned closure. Its guarded worker performs an authored synthetic teaching fit on one CPU thread. These fitting, validation and calibration examples do not qualify the prospective full scientific campaign or establish generalization or a speed advantage.
+
+From the repository root, with those external runtimes provisioned:
 
 ```bash
-python -m pip install -r notebooks/requirements.txt
+python -m pip install -r notebooks/requirements.txt  # run in the ordinary external runtime
 python scripts/run_notebooks.py
 python scripts/check_notebooks.py
 python scripts/check_notebooks.py --pypi
@@ -62,7 +69,9 @@ A reader other than the writer reads every changed lesson and every output figur
 
 ## Cover the whole declared tool
 
-`notebooks/coverage.json` maps each of the seven executable method rows to a level 2-or-higher lesson. All eighteen catalog contracts map to a lesson that reads or explains their concrete fields, units, producer/consumer and missing-data behavior. Fixtures are labelled examples, never recorded observations. The five real pipeline responsibilities are validate, assemble, solve, evaluate and export; stream, campaign analysis, readiness and the isolated SDK2 boundary are also taught where they arise. There is no invented training or learned-checkpoint stage.
+`notebooks/coverage.json` maps all twelve executable method rows to lessons, with the method-comparison and learned-method lessons at level 2 or higher. All fifty contracts (eighteen in the main catalog and thirty-two in the learning catalog) map to lessons that read or explain concrete fields, units, producer/consumer responsibilities and missing-data behavior. Fixtures are labelled examples, never genuine recorded scientific observations.
+
+The sixteen declared stages cover validate, assemble, solve, evaluate and export, plus learning-generate, learning-preflight, learning-phase, learning-native-labels, learning-train, learning-calibrate, learning-freeze-models, learning-heldout, learning-time, learning-export and learning-recover. The OSQP lesson teaches factored sources, feature streams, phase access, training and frozen inference; the DAQP lesson teaches native labels, calibration and failure/roster dispositions; the PIQP lesson explains held-out inputs, timing/export and recovery through explicitly excluded contract examples. The two learned fits execute public SDK teaching methods on authored synthetic trajectories; reading an excluded contract example is not execution of the genuine stage or acceptance of its scientific artifacts. The public package and isolated SDK2 boundary retain their explicit version and process contracts.
 
 The map is an index to actual teaching, not permission to add an identifier to any notebook. Independent review checks the referenced cells against the implementation and catalog. The source schemas, external runtime and frozen numerical evidence retain their own validation gates. A notebook does not authorize a scientific campaign, deployment or publication merely by importing their modules.
 

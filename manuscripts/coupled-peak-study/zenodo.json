@@ -2,14 +2,15 @@
   "metadata": {
     "upload_type": "publication",
     "publication_type": "preprint",
-    "title": "Original-Row Proximal Splitting for Side-Specific and Directional Peak Penalties: Two Negative Timing Studies",
+    "title": "Side-Specific Interval and Directional Group-Peak Updates: Two Negative Quadratic Programming Timing Studies",
     "creators": [
       {
         "name": "Santibáñez-Leal, Felipe",
-        "orcid": "0000-0002-0150-3246"
+        "orcid": "0000-0002-0150-3246",
+        "affiliation": "CAOS open-research programme, Santiago, Chile"
       }
     ],
-    "description": "<p>Original-row proximal updates can represent selected soft interval penalties without adding explicit departure variables to a quadratic program's principal system. We derive a side-specific separable linear-quadratic update and a directional disjoint group-peak update in a fixed positive diagonal metric. The grouped construction follows a box-residual identity under coordinate contractions and reduces its proximal operation to a weighted scalar threshold. Exact lifting, directional row splitting and compact epigraphs already express the same objectives; no expressibility or algorithmic-priority claim is made. We evaluate the two implementations in separate registered synthetic studies. The first contains 456 instances and 168 held-out accepted pairs: median relative cold end-to-end reduction 0.499839%, with 95% seed-cluster limits -3.291967% and 3.944835%. The second contains 210 repeated-forecast instances, with a 144-member held-out primary score of -212.449875%, limits -225.336618% and -192.873759%, and 9 retained failed pairs. Neither predicted ten-percent timing improvement is established. Original-space objective, hard-row and dual checks distinguish mathematical equivalence from computational cost. Matched formulation, conditioning and workspace comparisons quantify descriptive contrasts without asserting an unperformed causal ablation. The results show that fewer principal variables or rows do not by themselves establish a faster complete optimization operation on these tested populations.</p><p>Editable LaTeX sources and code: <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP/tree/1860d9ad94352999adbcbd364b8a3a015948ed32/manuscripts/coupled-peak-study\">CAOS_SoftQP</a>. Native engine: <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP_Engine\">CAOS_SoftQP_Engine</a>. Complete grouped evidence: <a href=\"https://doi.org/10.5281/zenodo.23875194\">dataset</a>.</p>",
+    "description": "<p>Original-row proximal updates can represent selected soft interval penalties without adding explicit departure variables to a quadratic program's principal system. We derive a side-specific separable linear-quadratic update and a directional disjoint group-peak update in a fixed positive diagonal metric. The grouped construction follows a box-residual identity under coordinate contractions and reduces its proximal operation to a weighted scalar threshold. Exact lifting, directional row splitting and compact epigraphs already express the same objectives; no expressibility or algorithmic-priority claim is made. We evaluate the two implementations in separate registered synthetic studies. The first contains 456 instances and 168 held-out accepted pairs: median relative cold end-to-end reduction 0.499839%, with 95% seed-cluster limits -3.291967% and 3.944835%. The second contains 210 repeated-forecast instances, with a 144-member held-out primary score of -212.449875%, limits -225.336618% and -192.873759%, and 9 retained failed pairs. Neither predicted ten-percent timing improvement is established. Original-space objective, hard-row and dual checks distinguish mathematical equivalence from computational cost. The original primary effect reverses sign between the two measured dimension groups, while the grouped model families both have negative descriptive median scores. Matched formulation, conditioning and workspace comparisons identify limits of component attribution. Fewer principal variables or rows do not establish a faster complete operation on these populations.</p><p>Editable LaTeX sources and code: <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP/tree/892a469/manuscripts/coupled-peak-study\">CAOS_SoftQP</a>. Native engine: <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP_Engine\">CAOS_SoftQP_Engine</a>. Complete grouped evidence: <a href=\"https://doi.org/10.5281/zenodo.23875194\">dataset</a>.</p>",
     "keywords": [
       "quadratic programming",
       "coupled peak penalties",
@@ -20,20 +21,227 @@
     ],
     "license": "cc-by-4.0",
     "language": "eng",
-    "version": "0.02.003",
-    "publication_date": "2026-11-10",
+    "version": "0.03.000",
+    "publication_date": "2026-12-06",
     "related_identifiers": [
       {
+        "relation": "isSupplementedBy",
         "identifier": "10.5281/zenodo.23875194",
-        "relation": "issupplementedby",
         "resource_type": "dataset"
       },
       {
-        "identifier": "10.5281/zenodo.23851659",
         "relation": "references",
+        "identifier": "10.5281/zenodo.23851659",
         "resource_type": "publication-report"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.48550/arXiv.2610.35631",
+        "resource_type": "publication-preprint"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1016/j.ejcon.2026.101557",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1109/TAC.2022.3176430",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1515/9781400873173",
+        "resource_type": "publication-book"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1017/CBO9780511804441",
+        "resource_type": "publication-book"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.24033/bsmf.1625",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1137/0314056",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1561/2400000003",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1137/0716071",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/BF01581204",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1561/2200000016",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1109/TAC.2016.2564160",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/s12532-020-00179-2",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/BF02591962",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1109/LCSYS.2021.3138218",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/s12532-014-0071-1",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.48550/arXiv.2609.19080",
+        "resource_type": "publication-preprint"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.48550/arXiv.2304.00290",
+        "resource_type": "publication-preprint"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1137/0805005",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/978-0-387-40065-5",
+        "resource_type": "publication-book"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.48550/arXiv.2001.10441",
+        "resource_type": "publication-preprint"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1016/j.artint.2022.103683",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1145/1390156.1390191",
+        "resource_type": "publication-conferencepaper"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/s10107-015-0946-6",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1137/1.9780898718027",
+        "resource_type": "publication-book"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1137/110825753",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/s101070100263",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1007/s10589-014-9687-3",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1214/aos/1176344552",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1017/CBO9780511802843",
+        "resource_type": "publication-book"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1162/rest.90.3.414",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "cites",
+        "identifier": "10.1016/S0005-1098(99)00214-9",
+        "resource_type": "publication-article"
+      },
+      {
+        "relation": "isSupplementedBy",
+        "identifier": "https://github.com/fsantibanezleal/CAOS_SoftQP",
+        "resource_type": "software"
+      },
+      {
+        "relation": "isSupplementedBy",
+        "identifier": "10.5281/zenodo.23891595",
+        "resource_type": "software"
       }
     ],
-    "version_notes": "Corrected native research preprint. Clarifies hard-row indicator terms, the registered acceptance checks and paired descriptive contrasts. Both registered timing conclusions remain negative."
+    "references": [
+      "Daniel Arnström, Alberto Bemporad, Daniel Axehill. A Dual Active-Set Solver for Embedded Quadratic Programming Using Recursive LDL^T Updates. IEEE Transactions on Automatic Control, 67(8), 4362-4369, 2022. https://doi.org/10.1109/TAC.2022.3176430",
+      "Daniel Arnström, Alberto Bemporad, Daniel Axehill. A Linear Programming Method Based on Proximal-Point Iterations With Applications to Multi-Parametric Programming. IEEE Control Systems Letters, 6, 2066-2071, 2022. https://doi.org/10.1109/LCSYS.2021.3138218",
+      "Stephen Boyd, Neal Parikh, Eric Chu, Borja Peleato, Jonathan Eckstein. Distributed Optimization and Statistical Learning via the Alternating Direction Method of Multipliers. Foundations and Trends in Machine Learning, 3(1), 1-122, 2011. https://doi.org/10.1561/2200000016",
+      "Stephen Boyd, Lieven Vandenberghe. Convex Optimization. Cambridge University Press, 2004. https://doi.org/10.1017/CBO9780511804441",
+      "A. Colin Cameron, Jonah B. Gelbach, Douglas L. Miller. Bootstrap-Based Improvements for Inference with Clustered Errors. Review of Economics and Statistics, 90(3), 414-427, 2008. https://doi.org/10.1162/rest.90.3.414",
+      "Jean-Philippe Chancelier, Michel de Lara. Orthant-Strictly Monotonic Norms, Generalized Top-k and k-Support Norms and the ℓ_0 Pseudonorm. 2022. https://doi.org/10.48550/arXiv.2001.10441",
+      "Laurent Condat. Fast projection onto the simplex and the ℓ_1 ball. Mathematical Programming, 158(1-2), 575-585, 2016. https://doi.org/10.1007/s10107-015-0946-6",
+      "A. C. Davison, D. V. Hinkley. Bootstrap Methods and their Application. Cambridge University Press, 1997. https://doi.org/10.1017/CBO9780511802843",
+      "Elizabeth D. Dolan, Jorge J. Moré. Benchmarking optimization software with performance profiles. Mathematical Programming, 91(2), 201-213, 2002. https://doi.org/10.1007/s101070100263",
+      "John Duchi, Shai Shalev-Shwartz, Yoram Singer, Tushar Chandra. Efficient projections onto the ℓ_1-ball for learning in high dimensions. Proceedings of the 25th international conference on Machine learning - ICML '08, 272-279, 2008. https://doi.org/10.1145/1390156.1390191",
+      "Jonathan Eckstein, Dimitri P. Bertsekas. On the Douglas-Rachford splitting method and the proximal point algorithm for maximal monotone operators. Mathematical Programming, 55(1-3), 293-318, 1992. https://doi.org/10.1007/BF01581204",
+      "B. Efron. Bootstrap Methods: Another Look at the Jackknife. The Annals of Statistics, 7(1), 1-26, 1979. https://doi.org/10.1214/aos/1176344552",
+      "Hans Joachim Ferreau, Christian Kirches, Andreas Potschka, Hans Georg Bock, Moritz Diehl. qpOASES: a parametric active-set algorithm for quadratic programming. Mathematical Programming Computation, 6(4), 327-363, 2014. https://doi.org/10.1007/s12532-014-0071-1",
+      "Pontus Giselsson, Stephen Boyd. Linear Convergence and Metric Selection for Douglas-Rachford Splitting and ADMM. IEEE Transactions on Automatic Control, 62(2), 532-544, 2017. https://doi.org/10.1109/TAC.2016.2564160",
+      "D. Goldfarb, A. Idnani. A numerically stable dual method for solving strictly convex quadratic programs. Mathematical Programming, 27(1), 1-33, 1983. https://doi.org/10.1007/BF02591962",
+      "Nicholas I. M. Gould, Dominique Orban, Philippe L. Toint. CUTEst: a Constrained and Unconstrained Testing Environment with safe threads for mathematical optimization. Computational Optimization and Applications, 60(3), 545-557, 2015. https://doi.org/10.1007/s10589-014-9687-3",
+      "Nicholas J. Higham. Accuracy and Stability of Numerical Algorithms. Society for Industrial and Applied Mathematics, 2002. https://doi.org/10.1137/1.9780898718027",
+      "Eric C. Kerrigan, Jan M. Maciejowski. Soft Constraints and Exact Penalty Functions in Model Predictive Control. UKACC International Conference on Control, 2000. https://spiral.imperial.ac.uk/entities/publication/b1d59b69-3901-41f5-bb9f-f619319fa9dc",
+      "Philip A. Knight, Daniel Ruiz, Bora Uçar. A Symmetry Preserving Algorithm for Matrix Scaling. SIAM Journal on Matrix Analysis and Applications, 35(3), 931-955, 2014. https://doi.org/10.1137/110825753",
+      "Thomas Lew, Marcus Greiff, John Subosits, Brian Plancher. Solving quadratic programs with slack variables via ADMM without increasing the problem size. European Journal of Control, 101557, 2026. https://doi.org/10.1016/j.ejcon.2026.101557",
+      "P. L. Lions, B. Mercier. Splitting Algorithms for the Sum of Two Nonlinear Operators. SIAM Journal on Numerical Analysis, 16(6), 964-979, 1979. https://doi.org/10.1137/0716071",
+      "D.Q. Mayne, J.B. Rawlings, C.V. Rao, P.O.M. Scokaert. Constrained model predictive control: Stability and optimality. Automatica, 36(6), 789-814, 2000. https://doi.org/10.1016/S0005-1098(99)00214-9",
+      "J.J. Moreau. Proximité et dualité dans un espace hilbertien. Bulletin de la Société Mathématique de France, 93, 273-299, 1965. https://doi.org/10.24033/bsmf.1625",
+      "Daniel Morton, Jon Arrizabalaga, Zachary Manchester, Marco Pavone. ElastiQP: An Always-Feasible QP Solver for Constrained Robot Control. 2026. https://doi.org/10.48550/arXiv.2609.19080",
+      "Jorge Nocedal, Stephen J. Wright. Numerical Optimization. Springer New York, 2006. https://doi.org/10.1007/978-0-387-40065-5",
+      "Alex Oshin, Rahul Ghosh, Augustinos Saravanos, Evangelos Theodorou. Deep FlexQP: Accelerated Nonlinear Programming via Deep Unfolding. International Conference on Learning Representations, 2026. https://proceedings.iclr.cc/paper_files/paper/2026/hash/84cd19dedba8b8b7461d86c246f2c372-Abstract-Conference.html",
+      "Neal Parikh, Stephen Boyd. Proximal Algorithms. Foundations and Trends in Optimization, 1(3), 123-231, 2014. https://doi.org/10.1561/2400000003",
+      "Guillaume Perez, Sebastian Ament, Carla Gomes, Michel Barlaud. Efficient projection algorithms onto the weighted ℓ_1 ball. Artificial Intelligence, 306, 103683, 2022. https://doi.org/10.1016/j.artint.2022.103683",
+      "James B. Rawlings, David Q. Mayne, Moritz M. Diehl. Model Predictive Control: Theory, Computation, and Design. Nob Hill Publishing, 2026. https://www.nobhillpublishing.com/mpc/index-mpc.html",
+      "R. Tyrrell Rockafellar. Convex Analysis. Princeton University Press, 1970. https://doi.org/10.1515/9781400873173",
+      "R. Tyrrell Rockafellar. Monotone Operators and the Proximal Point Algorithm. SIAM Journal on Control and Optimization, 14(5), 877-898, 1976. https://doi.org/10.1137/0314056",
+      "Roland Schwan, Yuning Jiang, Daniel Kuhn, Colin N. Jones. PIQP: A Proximal Interior-Point Quadratic Programming Solver. 2023. https://doi.org/10.48550/arXiv.2304.00290",
+      "Roland Schwan, Thomas Lew, Brian Plancher. Efficient ADMM for Soft-Constrained Quadratic Programs via Generalized Slack Projections. 2026. https://doi.org/10.48550/arXiv.2610.35631",
+      "Bartolomeo Stellato, Goran Banjac, Paul Goulart, Alberto Bemporad, Stephen Boyd. OSQP: an operator splitting solver for quadratic programs. Mathematical Programming Computation, 12(4), 637-672, 2020. https://doi.org/10.1007/s12532-020-00179-2",
+      "Robert J. Vanderbei. Symmetric Quasidefinite Matrices. SIAM Journal on Optimization, 5(1), 100-113, 1995. https://doi.org/10.1137/0805005"
+    ],
+    "version_notes": "Expands the two independently reviewed negative timing studies with complete method-specific mathematical derivations, algorithms, assumptions, original-observation diagnostics, attribution and limitations. Uses the prescribed native LaTeX manuscript template and independently reviewed content and typography. No new trials, retiming or superiority claims."
   }
 }

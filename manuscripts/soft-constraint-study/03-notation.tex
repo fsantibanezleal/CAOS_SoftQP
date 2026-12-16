@@ -85,3 +85,29 @@ error in that unit exists. Reporting zero would incorrectly suggest a measured
 feasibility check. The same convention applies to unsupported method outputs:
 their objective and elapsed duration remain unavailable rather than receiving
 a numerical value that could enter a later sum or comparison.
+
+Table~\ref{tab:learning-notation} adds the lifted, solver and learned
+coordinates. A symbol whose meaning is local to a method uses the
+dimensions of its associated lift in that method. The dimensionless
+lift uses row and decision scales to return to the backend coordinates.
+The external timing clock records computational events independently
+of either convention.
+
+\begin{table}[htbp]\centering\small
+\caption{Lifted and learned coordinates, numerical scalars, and resource measurements used in the native comparator and initialization procedures.}\label{tab:learning-notation}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}\toprule
+Symbol & Meaning & Units\\\midrule
+$z,P_L,q_L$ & Lifted decision, Hessian and linear terms & Lifted coordinate and corresponding objective derivative units\\
+$E,e,C,B$ & Equality operator and right hand side, interval operator and box & Row and lifted decision units\\
+$C,b,s,v$ & Cone operator, bound, slack and cone dual & Lifted row and reciprocal dual units\\
+$\tau,\kappa,\mu$ & Homogeneous scalars and central target & Backend coordinates, fixed by embedding normalization\\
+$\rho,\mu_e,\delta$ & Primal/dual proximal coefficients & Numerical coordinates of the chosen lift\\
+$d_x,d_r,s_f$ & Decision, row and objective normalization scales & Decision, row and objective unit, respectively\\
+$S$ & Fixed-point normal matrix or diagonal slack matrix in a Newton system & Dimensionless for learning, otherwise backend units\\
+$a_s,T_s,f_{st,j},d_j$ & Source weight, frame count, raw feature and scale & Dimensionless, count, dimensionless, dimensionless\\
+$h_i,a_i,e_{ji},g_i$ & Graph feature, preactivation, edge weight and logit & Dimensionless\\
+$M,m_c,t_i,\theta$ & Masked label set, class mass, target and threshold & Index set, weighted count, binary label, probability\\
+$H,K,D,F,F_{\mathrm{all}},G$ & Hard departure, stationarity, dual repair, dual defects and objective error & Registered row numbers for $H$, dimensionless ratios otherwise\\
+$T_{\mathrm{ready}},B$ & Launch-to-ready cost and amortization batch size & Seconds and count\\\bottomrule
+\end{tabularx}
+\end{table}

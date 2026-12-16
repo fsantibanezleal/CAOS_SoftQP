@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import subprocess
 import shutil
-from types import SimpleNamespace
 
 import pytest
 
@@ -82,7 +81,13 @@ def test_adversarial_manuscript_refuses_raster_equations(manuscript):
         assert text.count(r"\begin{proof}") >= 2
     figures = re.findall(r"\\includegraphics(?:\[[^]]*\])?\{([^}]+)\}", text)
     manifest = json.loads((manuscript / "generated/asset-manifest.json").read_text())
-    assert set(figures) == {f["file"] for f in manifest["figures"]}
+    expected = {f["file"] for f in manifest["figures"]}
+    if manuscript.name == "coupled-peak-study":
+        diagnostics = compiler_module().paired_study_diagnostics(manuscript / "main.tex")
+        diagnostics.verify_rendered()
+        details = json.loads((diagnostics.TARGET / "manifest.json").read_bytes())
+        expected.update(f"study-diagnostics/{name}" for name in details["outputs"] if name.endswith(".pdf"))
+    assert set(figures) == expected
     assert len(figures) >= (6 if manuscript.name == "coupled-peak-study" else 10)
     from pypdf import PdfReader
 
@@ -265,12 +270,13 @@ def test_adversarial_nested_input_is_refused(tmp_path, path):
 @pytest.mark.parametrize("group", ["methods", "contracts", "claims"])
 def test_adversarial_coverage_cannot_alias_requirements(tmp_path, monkeypatch, group):
     slug = "coupled-peak-study" if group == "claims" else "soft-constraint-study"
+    compiler = compiler_module()
     shutil.copytree(ROOT / "manuscripts" / slug, tmp_path / "manuscripts" / slug)
     for name in [
         "docs/design/SDD.md",
         "docs/contracts/catalog.md",
         "product.json",
-        "scripts/manuscript_content_bar.py",
+        *(f"scripts/{path}" for path in compiler.CONTENT_POLICY_FILES),
     ]:
         dest = tmp_path / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -280,11 +286,45 @@ def test_adversarial_coverage_cannot_alias_requirements(tmp_path, monkeypatch, g
     first = next(iter(cov[group].values()))
     cov[group] = {key: first for key in cov[group]}
     cov_path.write_text(json.dumps(cov))
-    compiler = compiler_module()
-    # require_content resolves its repo from this driver path, as in a real checkout.
-    monkeypatch.setattr(compiler, "__file__", str(tmp_path / "scripts/build_manuscript.py"))
+    monkeypatch.setattr(compiler, "ROOT", tmp_path)
     with pytest.raises(ValueError, match="alias"):
         compiler.require_content(tmp_path / "manuscripts" / slug / "main.tex")
+
+
+def test_manuscript_receipt_binds_the_current_guard_and_learning_schemas():
+    driver = compiler_module()
+    source = ROOT / "manuscripts/soft-constraint-study/main.tex"
+    policies = driver.policy_inventory(source)
+    assert {f"scripts/{name}" for name in driver.CONTENT_POLICY_FILES} <= policies.keys()
+    assert "scripts/check_manuscript_depth.py" in policies
+    assert "scripts/manuscript_content_bar.py" not in policies
+    assert "docs/contracts/learning-catalog.md" in policies
+    assert "product.json" in policies
+    assert "manuscripts/soft-constraint-study/generate_learning_fields.py" in policies
+    schemas = driver.learning_projection(source).schema_catalog()
+    assert len(schemas) == 32
+    assert all(path.relative_to(ROOT).as_posix() in policies for path, _ in schemas.values())
+
+
+def test_shared_paper_studies_independently_meet_attributed_depth():
+    driver = compiler_module()
+    source = HERE / "main.tex"
+    depth = driver.content_guard()
+    diagnostics = driver.paired_study_diagnostics(source)
+    document = depth.load(HERE)
+    coverage = json.loads((HERE / "coverage.json").read_bytes())
+    inventory = driver.source_inventory(source)
+    measures = diagnostics.verify_study_depth(depth, document, coverage, inventory)
+    assert set(measures) == {"BS-1", "BS-2"}
+    assert all(measure["figures"] >= 6 and measure["tables"] >= 4 for measure in measures.values())
+
+    rejected = coverage["study_support"]["BS-2"]
+    rejected["figures"].pop()
+    with pytest.raises(ValueError, match="Study BS-2 requires 6 figures"):
+        diagnostics.verify_study_depth(depth, document, coverage, inventory)
+    rejected["figures"].append(coverage["study_support"]["BS-1"]["figures"][0])
+    with pytest.raises(ValueError, match="Invalid or shared figures"):
+        diagnostics.verify_study_depth(depth, document, coverage, inventory)
 
 
 @pytest.mark.parametrize(
@@ -348,6 +388,7 @@ def test_adversarial_frozen_asset_inventory_cannot_be_erased(tmp_path, monkeypat
             "manuscripts/coupled-peak-study/build.py",
             "manuscripts/coupled-peak-study/results/reviews/final-campaign-evidence-review.json",
             "manuscripts/coupled-peak-study/results/reviews/figure-review.json",
+            compiler.REPLAY_INDEX_PATH,
         }
     )
     paths.update(p.relative_to(ROOT).as_posix() for p in (HERE / "results/summary").iterdir() if p.is_file())
@@ -567,6 +608,7 @@ def copied_frozen_evidence(tmp_path, monkeypatch):
         "scripts/build_manuscript.py",
         "manuscripts/coupled-peak-study/results/reviews/final-campaign-evidence-review.json",
         "manuscripts/coupled-peak-study/results/reviews/figure-review.json",
+        compiler.REPLAY_INDEX_PATH,
     })
     names.update(p.relative_to(ROOT).as_posix() for p in (HERE / "results/summary").iterdir() if p.is_file())
     folder = ROOT / "manuscripts/soft-constraint-study"
@@ -594,6 +636,64 @@ def test_adversarial_non_catalog_inputs_and_normative_catalog_still_require_exac
     path.write_bytes(path.read_bytes() + b" ")
     with pytest.raises(ValueError, match="Frozen asset input changed"):
         compiler.require_evidence(source_file)
+
+
+def test_a_complete_frozen_replay_cohort_remains_admitted(copied_frozen_evidence):
+    driver, checkout = copied_frozen_evidence
+    for name in (*driver.REPLAY_CASE_PATHS, driver.REPLAY_INDEX_PATH):
+        (checkout / name).write_bytes(driver.git_bytes(driver.FROZEN_SOURCE, name))
+    driver.require_evidence(checkout / "manuscripts/soft-constraint-study/main.tex")
+
+
+@pytest.mark.parametrize("entrypoint", ["compiler", "asset-producer"])
+@pytest.mark.parametrize("mutation", ["mixed-case", "mixed-index", "forged-index", "changed-timing", "changed-result"])
+def test_adversarial_replay_cohort_refuses_mixed_or_rehashed_cases(copied_frozen_evidence, mutation, entrypoint):
+    driver, checkout = copied_frozen_evidence
+    case_name = driver.REPLAY_CASE_PATHS[0]
+    index = checkout / driver.REPLAY_INDEX_PATH
+    case = checkout / case_name
+    if mutation == "mixed-index":
+        index.write_bytes(driver.git_bytes(driver.FROZEN_SOURCE, driver.REPLAY_INDEX_PATH))
+    elif mutation == "mixed-case":
+        case.write_bytes(driver.git_bytes(driver.FROZEN_SOURCE, case_name))
+    elif mutation == "forged-index":
+        replacement_index = json.loads(index.read_bytes())
+        replacement_index["cases"][0]["sha256"] = "0" * 64
+        index.write_text(json.dumps(replacement_index), encoding="utf-8")
+    else:
+        value = json.loads(case.read_bytes())
+        candidate = next(run["result"] for run in value["runs"] if run["result"] is not None)
+        if mutation == "changed-timing":
+            candidate["elapsed_seconds"] *= 0.5
+        else:
+            candidate["status_code"] = 50
+        case.write_text(json.dumps(value), encoding="utf-8")
+        replacement_index = json.loads(index.read_bytes())
+        replacement_index["cases"][0]["sha256"] = hashlib.sha256(case.read_bytes()).hexdigest()
+        index.write_text(json.dumps(replacement_index), encoding="utf-8")
+    if entrypoint == "compiler":
+        with pytest.raises(ValueError, match="either reviewed cohort"):
+            driver.require_evidence(checkout / "manuscripts/soft-constraint-study/main.tex")
+    else:
+        producer = actual_asset_reader(checkout)
+        with pytest.raises(ValueError, match="either reviewed cohort"):
+            producer["read_blob"](case_name)
+        assert producer["INPUTS"] == {}
+
+
+def test_adversarial_refreshed_archive_identity_is_independent(copied_frozen_evidence, monkeypatch):
+    driver, checkout = copied_frozen_evidence
+    original_git = driver.git_bytes
+
+    def changed_refresh(commit, name):
+        value = original_git(commit, name)
+        if commit == driver.REPLAY_REFRESH_SOURCE and name == driver.REPLAY_CASE_PATHS[0]:
+            return value + b" "
+        return value
+
+    monkeypatch.setattr(driver, "git_bytes", changed_refresh)
+    with pytest.raises(ValueError, match="reviewed identity"):
+        driver.require_evidence(checkout / "manuscripts/soft-constraint-study/main.tex")
 
 
 @pytest.mark.parametrize("anchor_kind", ["historical", "projection-self-hash"])
@@ -629,7 +729,7 @@ def actual_asset_reader(checkout):
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     reader = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "read_blob")
     namespace = {"ROOT": checkout, "SOURCE": "2d3f299d80edad49c2599e61bb6e3c875c119043",
-                 "INPUTS": {}, "subprocess": subprocess, "hashlib": hashlib, "importlib": importlib}
+                 "INPUTS": {}, "FROZEN_INPUTS": None, "hashlib": hashlib, "importlib": importlib}
     exec(compile(ast.Module(body=[reader], type_ignores=[]), str(path), "exec"), namespace)
     return namespace
 
@@ -643,8 +743,20 @@ def test_asset_producer_returns_the_frozen_blob_after_only_reviewed_catalog_corr
     assert namespace["INPUTS"]["docs/contracts/catalog.md"] == hashlib.sha256(original).hexdigest()
 
 
+def test_asset_producer_accepts_exact_refresh_but_returns_all_original_case_bytes(copied_frozen_evidence):
+    driver, checkout = copied_frozen_evidence
+    producer = actual_asset_reader(checkout)
+    for name in driver.REPLAY_CASE_PATHS:
+        frozen = driver.git_bytes(driver.FROZEN_SOURCE, name)
+        refreshed = driver.git_bytes(driver.REPLAY_REFRESH_SOURCE, name)
+        assert frozen != refreshed
+        assert (checkout / name).read_bytes().replace(b"\r\n", b"\n") == refreshed.replace(b"\r\n", b"\n")
+        assert producer["read_blob"](name) == frozen
+        assert producer["INPUTS"][name] == hashlib.sha256(frozen).hexdigest()
+
+
 @pytest.mark.parametrize("mutation", ["catalog-prose", "numeric-byte", "schema-byte", "input-map", "forged-git-blob"])
-def test_adversarial_asset_producer_refuses_other_edits_and_replaced_authority(copied_frozen_evidence, mutation):
+def test_adversarial_asset_producer_refuses_other_edits_and_replaced_authority(copied_frozen_evidence, monkeypatch, mutation):
     _, checkout = copied_frozen_evidence
     namespace = actual_asset_reader(checkout)
     paths = {"catalog-prose": "docs/contracts/catalog.md", "numeric-byte": "data/derived/softqp/C01.json",
@@ -658,7 +770,9 @@ def test_adversarial_asset_producer_refuses_other_edits_and_replaced_authority(c
     elif mutation == "forged-git-blob":
         forged = frozen_catalog().replace(b"the producer is incomplete.", b"the producer is complete.")
         (checkout / name).write_bytes(forged)
-        namespace["subprocess"] = SimpleNamespace(check_output=lambda *args, **kwargs: forged)
+        original_call = subprocess.check_output
+        monkeypatch.setattr(subprocess, "check_output", lambda argv, **kwargs:
+                            forged if argv[2].endswith(":" + name) else original_call(argv, **kwargs))
     else:
         path = checkout / name
         path.write_bytes(path.read_bytes() + b" ")

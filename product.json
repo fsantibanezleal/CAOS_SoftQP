@@ -3,7 +3,7 @@
   "slug": "softqp",
   "tagline": {
     "en": "Explore seven soft-constraint QP methods and the evidence from two timing studies.",
-    "es": "Explora siete métodos para QP con restricciones blandas y la evidencia de dos estudios de tiempos."
+    "es": "Explora siete m\u00e9todos para QP con restricciones blandas y la evidencia de dos estudios de tiempos."
   },
   "repo": "https://github.com/fsantibanezleal/CAOS_SoftQP",
   "visibility": "public",
@@ -16,10 +16,13 @@
       "/story/compare"
     ]
   },
-  "holder": "Felipe Santibáñez-Leal",
+  "holder": "Felipe Santib\u00e1\u00f1ez-Leal",
   "year": 2026,
   "method_entrypoints": [
     "softqp.solvers.solve",
+    "softqp.peak.solve_peak",
+    "softqp.comparators.vertical.ComparatorSession",
+    "pipeline.notebook_method_examples.run_initializer_lesson",
     "softqp.flex.solve_flex",
     "softqp.elasti.solve_elastiqp",
     "softqp.sessions.PreparedSolver",
@@ -33,7 +36,7 @@
     {
       "kind": "technical-report",
       "concept_doi": "10.5281/zenodo.23851659",
-      "title": "Seven Methods for Soft-Constraint Quadratic Programming: Contracts and Two Negative Timing Studies",
+      "title": "Soft-Constraint Quadratic Programming: Twelve Implementations and Two Negative Timing Studies",
       "version": "0.01.003",
       "covers": [
         "BS-1",
@@ -43,8 +46,8 @@
     {
       "kind": "manuscript",
       "concept_doi": "10.5281/zenodo.23875071",
-      "title": "Original-Row Proximal Splitting for Side-Specific and Directional Peak Penalties: Two Negative Timing Studies",
-      "version": "0.02.003",
+      "title": "Side-Specific Interval and Directional Group-Peak Updates: Two Negative Quadratic Programming Timing Studies",
+      "version": "0.03.000",
       "covers": [
         "BS-1",
         "BS-2"
@@ -54,11 +57,31 @@
   "method_packages": [
     "softqp"
   ],
+  "contract_catalogs": [
+    "docs/contracts/catalog.md",
+    "docs/contracts/learning-catalog.md"
+  ],
+  "method_factories": [
+    "softqp.comparators.vertical.ComparatorSession",
+    "softqp.sessions.PreparedSolver",
+    "softqp.sessions.DaqpWorkspace"
+  ],
   "pipeline_stage_sources": {
     "validate": "data-pipeline/pipeline/io/contract.py",
     "assemble": "data-pipeline/pipeline/softqp_cases.py",
     "solve": "data-pipeline/pipeline/softqp_run.py",
     "evaluate": "data-pipeline/pipeline/optimality.py",
-    "export": "data-pipeline/pipeline/softqp_run.py"
+    "export": "data-pipeline/pipeline/softqp_run.py",
+    "learning-generate": "data-pipeline/pipeline/learned_comparison/generator.py",
+    "learning-preflight": "data-pipeline/pipeline/learned_comparison/stream_inputs.py",
+    "learning-phase": "data-pipeline/pipeline/learned_comparison/stream_inputs.py",
+    "learning-native-labels": "data-pipeline/pipeline/learned_comparison/native_labels.py",
+    "learning-train": "data-pipeline/pipeline/learned_comparison/training.py",
+    "learning-calibrate": "data-pipeline/pipeline/learned_comparison/training.py",
+    "learning-freeze-models": "data-pipeline/pipeline/learned_comparison/learning_exports.py",
+    "learning-heldout": "data-pipeline/pipeline/learned_comparison/heldout_inputs.py",
+    "learning-time": "data-pipeline/pipeline/learned_comparison/evaluation_dispatch.py",
+    "learning-export": "data-pipeline/pipeline/learned_comparison/evaluation_dispatch.py",
+    "learning-recover": "data-pipeline/pipeline/learned_comparison/candidate_recovery.py"
   }
 }

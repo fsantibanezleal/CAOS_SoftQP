@@ -1,0 +1,640 @@
+\section{Side-specific intervals: equivalence, cost and robustness}\label{sec:separable-evidence}
+
+\subsection{Equality with a finite-side lift}\label{sec:separable-lift-proof}
+
+Consider a constrained prediction model with a safety envelope and a separate
+comfort interval. The hard envelope can require the same physical variables
+as the comfort interval. Therefore, combining the two rows before computing
+their penalty changes the mathematical model. The side-specific proximal
+route retains the original rows and prices amount and direction of comfort
+departure directly. This setup provides a specific comparison with an
+explicit lift that keeps every hard row and introduces one nonnegative
+variable for each admitted finite side of a soft row. We first show the
+equality of the minimized costs because a comparison of run times requires
+that both routes solve the same problem.
+
+For a soft row with both endpoints finite, define
+\(d_{L,i}(x)=(\ell_i-A_ix)_+\) and
+\(d_{U,i}(x)=(A_ix-u_i)_+\).
+The bound slack variables \(s_{L,i},s_{U,i}\) are independently
+nonnegative, and the lifted constraints require
+\(s_{L,i}\geq d_{L,i}(x)\) and \(s_{U,i}\geq d_{U,i}(x)\).
+For each side let \(\psi_j(s)=a_j s+b_j s^2/2\) on \(s\geq0\),
+with \(j\in\{L,U\}\) and \(a_j,b_j\geq0\).
+At fixed \(x\), \(\psi_j\) is nondecreasing on each feasible slack
+ray, since its derivative is \(a_j+b_js\). The finite-side lift
+therefore satisfies
+\begin{equation}\label{eq:separable-exact-lift}
+ \min_{\substack{s_{L,i}\geq d_{L,i}(x)\\s_{U,i}\geq d_{U,i}(x)}}
+   \{\psi_L(s_{L,i})+\psi_U(s_{U,i})\}
+ =\psi_L(d_{L,i}(x))+\psi_U(d_{U,i}(x)).
+\end{equation}
+An absent endpoint removes its slack and cost from both sides of
+Equation~\eqref{eq:separable-exact-lift}. On a completely hard row
+both bounds are enforced directly. If both prices on one side
+vanish, a slack on that side can exceed the least required value
+while the original objective remains unchanged. This nonuniqueness
+explains why the accuracy check reconstructs the physical departure
+rather than requiring a raw lifted slack to equal that departure
+under every free price. Conversely, a positive quadratic or linear
+price makes the corresponding slack optimum unique at the least
+admissible departure. For a pure linear price the dual bound can
+be saturated while departure is still positive. A successful
+dual factorization alone cannot distinguish these conditions.
+
+Eliminating the slacks rowwise preserves the infimum as a function
+of the original variables and maps every attained lifted optimum
+to an original optimum. In the other direction, giving an original
+optimum its canonical departures supplies a lifted optimum.
+No strict convexity of the original Hessian is used here.
+Different methods may return different original optimizers when
+the original objective has a flat optimal face. An equality
+test on the decision vector would reject some such valid pairs.
+The registered objective and hard-feasibility checks are directly
+relevant to that ambiguity. A diagnostic comparison of two vectors
+can still flag a case for trace inspection, especially when the
+controller needs a unique policy outside the scope of the model.
+
+The sign conventions lead to a second equivalence check. Let
+\(\lambda_{U,i}\geq0\) and \(\lambda_{L,i}\geq0\) be
+multipliers for the lifted upper and lower side inequalities,
+written with rows \(A_i\) and \(-A_i\), respectively.
+The original signed interval multiplier is
+\begin{equation}\label{eq:separable-signed-dual}
+ y_i=\lambda_{U,i}-\lambda_{L,i}.
+\end{equation}
+If a side is absent its multiplier is zero. An original hard
+equality instead has a free multiplier. An independent comparison
+checks \(A^\top y\) in the original stationarity equation.
+If a finite preference is itself an equality, both lifted
+inequalities can be tight at the same point. The signed
+stationarity contribution remains well-defined, while the two
+nonnegative part multipliers need not be separately determined.
+This distinction is important for interpreting a recovered
+working set. Replacing signed recovery by absolute multiplier
+values can turn a verified lower-side objective derivative
+into an upper-side derivative on the same row.
+
+\subsection{Physical rescaling and numerical error}\label{sec:separable-covariance}
+
+Rows need not share a physical unit. A temperature value, a
+force limit and a dimensionless residual can occur within the
+same optimization model, while the objective assigns each
+penalty a consistent cost unit. In a units conversion
+\(A'_i=d_i A_i\), \(\ell'_i=d_i\ell_i\), \(u'_i=d_i u_i\)
+for \(d_i>0\), the induced departure is \(d_i\) times the
+original. Choosing \(a'_i=a_i/d_i\) and \(b'_i=b_i/d_i^2\)
+on each side establishes the pointwise identity
+\begin{equation}\label{eq:separable-unit-invariance}
+ a'_i(d_i s)+\tfrac12 b'_i(d_i s)^2=a_i s+\tfrac12 b_i s^2 .
+\end{equation}
+The corresponding dual is \(y'_i=y_i/d_i\), which preserves
+\((A'_i)^\top y'_i\). A numerically different monetary or
+policy price is a genuine model change even when the user's
+unit labels remain the same. The relation also governs how
+to interpret solver residuals with a reported row scale.
+One numerical tolerance in scaled row coordinates is not
+one physical tolerance on every unscaled row.
+
+With the same row-variable change, a fixed quadratic metric
+becomes \(h'_i=h_i/d_i^2\). Thus the minimization
+defining \(p_{h_i}\) in Equation~\eqref{eq:paper-scalar-prox}
+obeys \(p_{h'_i}(d_i v)=d_i p_{h_i}(v)\) for the
+appropriately transformed price and bounds. This is a
+conjugacy of the exact numerical map under a specified
+metric conversion. If a backend instead chooses its
+metric afresh, the two coordinate descriptions can still
+have equal optima while producing different iterates.
+Equilibration methods and sparse ordering can help
+condition the working linear equations in specific cases,
+but actual pivot and rounding behavior remains dependent
+on the representation \cite{knight,vanderbei,higham}.
+
+At the threshold of the lower branch, the numerator
+\(h_i(\ell_i-v)-a_L\) can be small relative to its
+terms. The endpoint rule is exact in real arithmetic.
+A floating-point cancellation near equality can flip
+the selected branch, changing the recovered number by
+a small amount when the denominator remains comparable to
+the metric. That local stability property does not prevent
+amplification through a long iteration, a poorly conditioned
+factor, or a large conversion between computational and
+physical units. At the other extreme, an infinite endpoint
+is excluded before arithmetic so that no backend depends
+on evaluating a product of infinity and zero. The finite
+domain rule for nonrepresentable data is part of the numerical
+contract and a separate failure category from an intentionally
+absent endpoint.
+
+The original-row prox is monotone and nonexpansive in the
+row metric by the resolvent property for closed convex
+functions \cite{moreau,prox,rockafellar}. In an exterior
+region with nonzero curvature \(b_i\), its derivative
+with respect to \(v\) is \(h_i/(h_i+b_i)\), while it is
+zero across a clipped endpoint region and one inside
+the interval. The interior slope of one rules out a
+uniform strict contraction claim from the local formula
+alone. Strict convergence rates for the complete iteration
+would require data-dependent information about curvature,
+rank and the active region, in addition to admissible
+metric and relaxation choices \cite{lions,eckstein,giselsson}.
+The original run includes the solver's documented settings.
+Its observed performance need not match what a different
+metric or different rate theorem would predict.
+
+\subsection{Analytic controls for hard policy and signed recovery}\label{sec:separable-analytic-controls}
+
+Two limiting cases can help distinguish a price-map defect from a
+solver issue. For a region strictly below a finite lower preference,
+the original row's derivative contribution is
+\(-[a_L+b_L(\ell-A_i x)]A_i^\top\). Its sign pushes the
+unconstrained descent toward the preferred interval. Changing the
+right-hand upper price while remaining below the lower endpoint
+leaves that derivative unchanged. This yields an analytic test of
+coefficient mapping: a change in the opposite-side weight can alter
+the optimum after an active-region transition, but it cannot
+alter the derivative on this branch at a fixed input. A wrapper
+which accidentally exchanges signed sides can still return a
+feasible numerical solution while failing this invariance.
+
+Consider next a finite lower preference $\ell$ with a base
+scalar objective proportional to $(x-x_0)^2/2$, where
+$x_0<\ell$ and the base curvature is one in compatible
+numerical units. With no external hard constraint the unique
+optimum is
+\begin{equation}\label{eq:separable-analytic-control}
+ x_\star=\ell-\frac{(\ell-x_0-a_L)_+}{1+b_L}.
+\end{equation}
+If $\ell-x_0>a_L$, the lower preference is violated even
+though the problem is solved exactly. Adding a distinct
+physical hard row with lower bound $\ell$ forces a different
+optimizer, precisely $\ell$ in this case. Consequently the
+optimal departure distinguishes paying a finite cost on an
+eligible preference from changing what the plant can do.
+For a zero lower price and curvature, $x_\star=x_0$ and the
+soft row contributes no derivative. A hard row still cannot
+be removed. This separates a genuine zero-valued penalty
+parameter from a missing physical restriction.
+
+An analytic covariance control can combine these cases with
+the finite rescaling in Equation~\eqref{eq:separable-unit-invariance}.
+For a single signed row the base decision stays the same
+while the row coordinates, departure and signed multiplier
+transform reciprocally. A solver can pass a test of the
+resulting objective value while misreporting a signed
+original dual. Recovering the same derivative contribution
+checks the interaction of the dual with the model as well as
+the shape of its array. The historical comparison supplies
+finite numerical evidence for the intended interfaces. These
+limiting calculations supply independent checks of the
+meaning of the numbers. They are deterministic consequences
+of the model equations and contribute no new elapsed times.
+
+The same controls separate lower and upper testing without
+adding a new input distribution. Reflecting \(x\) and the
+interval exchanges its endpoints and replaces a signed
+multiplier by its negative. Applying that reflection while
+leaving unequal prices fixed generally changes the numerical
+objective. Reflecting the lower and upper price pairs as well
+preserves the model in the reflected coordinates. An
+independent lift can check both transformations. A comparison
+of only symmetric prices is unable to detect a mistaken
+price exchange because the reflected pair is then unchanged.
+
+\subsection{Original comparison, cases and timing boundary}\label{sec:separable-experiment}
+
+The controlled original comparison isolates the model conversion and numerical
+path on the same objective. Its main families vary the penalty law across
+symmetric elastic, asymmetric elastic and asymmetric linear cases. Each
+provides different compatibility constraints for the published general
+projection, side-specific DAQP, exact lifting and two pure-linear routes.
+Sparse decision dimensions, densities and diagonal condition settings
+separate memory and geometry effects. Since the generator keeps the
+underlying declared coefficients deterministic within a case, a case identifier
+can be used as a matching key across numerical methods and repetitions.
+Development sources and evaluation sources use different seed blocks,
+ensuring that selection among specifications would have to occur before the
+fixed evaluation. The separate robustness grid probes more severely
+conditioned Hessians using the same structural family. Its observations
+are useful for checking numerical behavior without contributing to the
+registered primary timing estimate.
+
+The original list of compatible observations contains 456 generated inputs.
+Table~\ref{tab:separable-dispositions} reports the accepted and incompatible
+measured cells for all three source splits. The split totals combine method
+and repetition observations, and therefore exceed the number of generated
+inputs. The absence of a failure count in the table reflects that no
+measured original observation was recorded as failed or externally rejected.
+That absence is specific to this run and its supported cells. FlexQP's
+global relaxation domain excludes cases that must preserve original hard
+rows. ElastiQP's supported linear costs exclude positive side curvatures.
+For an unsupported formulation, the correct behavior is to retain the slot
+as incompatible, regardless of whether a similarly named numerical package
+could solve a different penalty version of the problem. The later grouped
+study has additional numerical dispositions and a distinct primary protocol.
+\input{study-diagnostics/separable-dispositions.tex}
+
+For the primary endpoint the registered subset requires the asymmetric-elastic
+family, original decision dimension at least 128 and sparse density 0.05.
+There are 24 original problems, 12 with dimension 128 and 12 with 256, with
+each problem observed in seven measured repetitions after a separate warmup.
+Each eligible pair includes the candidate, lifted OSQP and DAQP on the
+same problem and repetition. Use the smaller complete-call duration of
+the two eligible references as the denominator in Equation~\eqref{eq:paper-reduction}.
+Matching on that exact problem and repetition avoids dividing one method's
+median by another method's unrelated median. For example, the faster
+reference may depend on the selected instance, and a ratio of marginal
+medians would erase that variation. Repetitions from a shared seed are
+dependent, so the registered confidence procedure treats the six source
+seeds as independent blocks rather than treating 168 timings as
+independent case draws \cite{efron,davison,cameron}.
+
+The acceptance threshold tests the computed objective against the tighter
+independent stock lifted solve and requires the physical hard-row error
+to stay within the registered limit. Let \(J_\star\) denote the
+reference objective. The scalar comparison is
+\begin{equation}\label{eq:separable-observed-gap}
+  g_J=\frac{|J(x)-J_\star|}{\max(1,|J_\star|)}.
+\end{equation}
+For the original experiment the external limit is \(10^{-6}\) on
+\(g_J\) and on the registered original hard-error scalar. The methods'
+ordinary solver tolerances and the tighter independent solution settings
+are different numerical inputs to that evaluation. Separating these
+policies makes the claimed computation explicit. A reference solution
+can be tighter without donating its time to the competitor. Under
+semidefinite curvature, hard feasibility and objective agreement still
+do not force the optimal decisions to be unique. The study reports
+the original stationarity diagnostic without retroactively turning it
+into an extra registered rejection criterion.
+
+The complete wall clock includes validation, preparation, solver setup,
+numerical iteration and independent physical evaluation. It excludes
+the generator and final export. The separate backend-native timers
+report durations whose definitions are controlled by the respective
+backend. Elapsed times, setup durations and solve durations all have
+time dimension, but they are observed at different boundaries.
+An API setup time can include multiple operations, and implementation
+details can change its scope across packages. The comparison retains
+each native timing quantity under its original field rather than
+manufacturing a time for a fixed algorithmic stage when no measurement
+exists in the source. These distinctions follow the broader need for
+meaningful benchmark outcomes across solvers \cite{dolan,cutest}.
+
+\subsection{Population construction and reference comparability}\label{sec:separable-sampling}
+
+Within the primary sparse generator, the number of rows is twice
+the original decision dimension. For each randomized sparse row,
+normalization to unit Euclidean norm controls amplitude while
+retaining the sampled support pattern. Density changes the number
+and distribution of nonzeros per row. It does not directly
+specify factor fill, which depends on how supports intersect and
+on the numerical ordering. The main matrix sizes are 32, 64,
+128 and 256, with densities 0.05 and 0.2. Base diagonal condition
+settings are one and one thousand. Those settings describe the
+generated Hessian before the auxiliary rows or the numerical
+regularization used in a particular linear system. They do not
+measure stationarity conditioning in the recovered problem.
+
+The base objective uses a linear vector with registered generator
+standard deviation three in its synthetic coordinate units.
+The preferred finite interval is $[-0.4,0.6]$. The generator can
+therefore create an unconstrained objective preference outside
+the interval and exercise both exterior branches. Hard rows
+occupy the configured 0.2 fraction of the elastic family.
+The pure linear asymmetric family uses no hard rows in its
+generated grid. Separating those regimes has a practical purpose:
+it gives the pure elastic adapter a meaningful matching subset
+without allowing it to relax hard policy when the policy is
+present. The generator uses linear and quadratic cost ranges
+$[0.1,1.0]$ and $[0.5,4.0]$ when those terms are applicable.
+The asymmetric upper factor comes from $[1.5,3.0]$ and modifies
+upper pricing relative to its paired lower specification.
+Different random penalties can move the optimum even when
+the feasible hard region is unchanged.
+
+Each crossing of dimensions, support density, condition and
+penalty family is measured across three development and six
+evaluation seeds. These settings define the actual finite
+comparison rather than a random sample of all QPs. Generating
+different cases at each method call would introduce changes
+in matrix structure, solution difficulty and penalty cost,
+making a paired timing analysis uninterpretable. Instead, the
+pipeline constructs a source once, validates its representation
+and schedules every numerical method on the same original
+record. A backend receives its own mathematically equivalent
+specialization only when that specialization is supported.
+Matching the seed alone is insufficient because the same seed
+is used across multiple shapes and coefficients.
+
+The original-row update and the timed lifted OSQP run use
+the same pinned native backend family. That comparison
+controls for many aspects of solver maturity and native
+interface, while the actual factor and constraint system
+still differ. The DAQP comparator uses the supported
+side-specific elastic weights and a dual active-set method
+\cite{goldfarb,daqp}. Its per-iteration work and stopping
+behavior are not directly comparable to one ADMM iteration.
+The independently tight stock lifting route estimates agreement
+with the same mathematical objective. Choosing the tight
+oracle as the timed denominator would introduce a tolerance
+advantage that the experiment did not authorize. The
+generalized slack projection comparator is not an eligible
+asymmetric-elastic reference when published penalty assumptions
+exclude the requested asymmetry \cite{lew,gsp}.
+
+The fixed FlexQP reconstruction provides genuine pure linear
+restoration comparisons only when its relaxed inequality
+formulation fits the input semantics. Its availability neither
+implies a learned policy nor supplies evidence about the
+unavailable trained Deep FlexQP state \cite{flex}. The
+ElastiQP adapter uses its published dual active-set route
+for compatible positive-definite linear elastic cases
+\cite{elasti}. These boundaries explain why a scientific
+table can have many legitimately incompatible observations.
+Replacing incompatible solvers by an arbitrarily similar
+objective would make a complete row of numbers at the
+expense of the research question.
+
+The accepted experiment measures all declared original
+comparators on their respective compatible populations.
+The primary experiment still reduces to three eligible
+numerical methods because that is the actual registered
+asymmetric-elastic comparison. The other methods and grids
+inform when the implementation can be applied, and
+they help detect an incorrect generalization of the side
+prices. They do not enter a more favorable baseline
+selection when the first two reference times are
+available. Case selection and data preprocessing form
+part of the endpoint definition in solver evaluation
+\cite{dolan,cutest}.
+
+\subsection{Dependence, ordering and shared resource costs}\label{sec:separable-dependence}
+
+The matched measurement retains a seed-dependent performance
+shape. For each seed $s$, let $\mathcal I_s$ be the set of
+eligible original cases and let $R_{s,i,j}$ refer to
+repetition $j$ on case $i$ after the same-input comparator
+selection. The observed set for that seed is
+\begin{equation}\label{eq:separable-seed-block}
+ \mathcal R_s=\{R_{s,i,j}:i\in\mathcal I_s,\ j=1,\ldots,7\}.
+\end{equation}
+In the historical procedure a replicate is the pooled
+collection obtained by resampling six whole blocks
+with replacement. A median is computed on each pooled
+replicate. The historically registered interval uses the
+2.5th and 97.5th percentiles of 2,000 such medians with
+the stored bootstrap entropy. The diagnostic generator
+validates the observed paired median against that summary.
+It does not draw additional resamples. Keeping the
+unmodified bootstrap and letting the new views be
+descriptive protects the originally specified test from
+being reinterpreted after observing a split-dependent
+direction of effect.
+
+Clustering is justified by how the generator reuses
+seed-level structures across cases and timers. Repetitions
+of the same problem can share patterns of cache behavior,
+operating-system timing and numerical conditioning.
+Case observations within a block can similarly share
+the seeded properties of their coefficient generation.
+One could compute a confidence interval treating every
+repetition as an independent source, but the precision
+would have a different interpretation. The six-cluster
+bootstrap also has limitations. It cannot establish
+asymptotic coverage in an arbitrary dependency process,
+and one unusual cluster may substantially change the
+sampling distribution. The two sources of uncertainty
+are the repeat measurement within the sampled condition,
+and the choice of finite seed blocks. The original
+cluster analysis addresses their registered combination
+without claiming precise generalization to field data
+\cite{efron,davison,cameron}.
+
+Method order is randomized with the registered seed
+271828 within an input and repetition. The intervention
+limits a deterministic ordering effect across
+implementations. It does not reserve CPU cores from
+foreign system activity or guarantee independence
+between successive calls. The one-thread, one-worker
+profile avoids using parallel execution as a hidden
+advantage. The configured per-trial deadline is ten
+seconds, and the original population has a 7,200-second
+experiment time limit and 4,294,967,296-byte declared
+process memory limit. Peak observed memory is not a
+method-by-method allocation profile. A solver method
+can allocate and release substantial memory between
+samples. The complete retained observation shows the
+population passed the numerical checks on this host;
+it cannot determine minimal VM size or peak device
+memory on another operating system.
+
+IO and setup cost create two practical transfer limits.
+First, an application with streaming fixed-layout vectors
+can avoid some setup work that the original cold
+population includes each time. The separate warm/cold
+stream has feature relevance for that situation, yet the
+retained warm state is a bundle of permitted actions.
+Second, a GPU or browser implementation would introduce
+different data movement, startup and dependency costs.
+This study compares concrete native CPU solvers and
+can neither establish nor exclude a gain from such
+an execution design. An engineering decision requires
+its own stable exact objective and matched complete
+operation measurements. Model or package portability is
+not inferred from a native solver timing result.
+
+\subsection{Evidence at paired and source scales}\label{sec:separable-results-detail}
+
+The registered median complete-call reduction is \OriginalEstimate\%,
+and the cluster interval runs from \OriginalLower\% to \OriginalUpper\%.
+The upper endpoint is below the ten-percent criterion and the lower
+endpoint is below zero. The original timing prediction is therefore
+unestablished even with complete accepted pair coverage. Figure
+\ref{fig:separable-seed-effects} shows the observations that contribute
+to this estimate, with each paired reduction plotted under its
+generator seed. The six diamonds summarize those source groups
+descriptively. Two dots at nearly equal vertical positions can
+overlap because the groups use the actual repeat timings. Neither
+scatter density nor a seed's median represents the uncertainty of
+the full population estimate. The fixed ten-percent reference makes
+the relation between the combined primary conclusion and within-seed
+variation visible.
+\input{study-diagnostics/separable-seed-effects.tex}
+
+Table~\ref{tab:separable-seeds} enumerates exactly how many pairs each seed
+contributes and how often each comparator supplies the denominator. It
+also gives a median reduction within each seed. The faster reference
+is picked anew using the registered minimum on each accepted comparison.
+This distinction matters when comparing levels of modeling difficulty.
+The observed candidate can be faster than one reference while remaining
+slower than the faster available one. A score that compared against
+whichever backend favored the candidate would answer a different
+question. Similarly, the isolated method medians in another table
+cannot reconstruct how often each baseline won, because that requires
+the original pairing.
+\input{study-diagnostics/separable-seeds.tex}
+
+DAQP is the faster registered reference on all \SeparableDAQPCount{}
+pairs. The seed medians range from $\SeparableLowMedian\%$ at
+seed \SeparableLowSeed{} to $\SeparableHighMedian\%$ at seed
+\SeparableHighSeed{}. A positive reduction in one group coexists with
+substantial variation across source groups. Seed 9002 reaches a
+descriptive median above ten percent, but a single seed is not the
+registered population and has no separate qualifying interval.
+The signed outcomes visible in Figure~\ref{fig:separable-seed-effects}
+make the danger of a favorable seed selection concrete.
+
+Table~\ref{tab:separable-dimensions} groups the same primary observations
+by decision dimension. The rows retain the registered density, penalty
+family and timing criterion. This grouping describes a finite experiment
+with two measured sizes per qualifying seed and its recorded conditioning
+regimes. It leaves the original inference unchanged. A direction of
+change between 128 and 256 variables alone does not identify a
+complexity curve. The candidate removes numerical slack variables
+from the principal system, but fill, factorization, validation, iteration
+counts and row-vector access all contribute to the measured full cost.
+The anatomical difference of the formulations is therefore a useful
+mechanistic question, while the dimension-stratified medians have
+insufficient intervention for assigning it a causal share of the
+elapsed time.
+\input{study-diagnostics/separable-dimensions.tex}
+
+The 84 pairs at dimension 128 give a median reduction of
+$\SeparableSmallMedian\%$. The 84 pairs at dimension 256 give
+$\SeparableLargeMedian\%$.
+This reversal is a descriptive feature of the fixed
+primary inputs. It shows why reporting the largest-size
+subset alone would reverse the practical implication of the
+combined result. It also cautions against a single-process
+marginal time ratio. The candidate's median complete call
+is \SeparableNativeTime~ms and DAQP's is \SeparableDAQPTime~ms over the same set of
+pairs, even though the median of the matched reductions is
+only \OriginalEstimate\%. The pairing and the numerator and
+denominator dependence are indispensable.
+
+Table~\ref{tab:separable-clocks} uses all 168 paired keys separately
+for each of the three method clocks. Figure~\ref{fig:separable-cost-parts}
+shows their distributions. The median of the complete-call durations
+includes the validation and data-conversion work. The native setup and
+native solve median columns are separate descriptive summaries.
+Adding those two marginal medians cannot reconstruct an individual
+paired call or the median outside-native time. Differences in how
+the two native backends report elapsed fields may also affect their
+component comparison. The combination of a complete clock and nested
+diagnostic clocks lets a practitioner see how evidence on one timing
+boundary fails to settle a question about a broader one. It also
+indicates which future measurements would need a synchronized timer
+scope across the backends.
+\input{study-diagnostics/separable-clocks.tex}
+\input{study-diagnostics/separable-cost-parts.tex}
+
+\subsection{Component sensitivity and limits of attribution}\label{sec:separable-component-tests}
+
+The most direct capacity reduction in the side-specific method is
+structural. If the original model has \(n\) decisions, an explicit
+lift for the fully separable objective adds up to one variable for
+each finite soft side. Denote that number by \(k\). The lift has
+\(n+k\) decision variables, and contains auxiliary bounds and
+coupling entries for those sides, while the principal original-row
+update retains \(n\) variables. The simple variable count is
+worth recording because it can explain how a difference in fill
+might arise. The number of extra nonzeros in a sparse factor depends
+on the eliminated matrix graph as well as on the input nonzero count.
+The storage gain therefore needs measurement in the relevant entries
+and layouts. A dense factorization comparison would ignore the
+advantage of reusing the existing compiled sparse solver and is
+not representative of the historical experiment.
+
+Conditioning is a separate effect from representation. The
+fixed-within-seed condition sweep holds the problem category and
+sample identity while changing the Hessian spectrum by design.
+In the selected robustness contrast of Table
+\ref{tab:component-comparisons}, each recorded normalized objective
+gap at condition one is paired with its counterpart at condition
+one million using the same method and repetition. The reported
+median differences answer whether discrepancy changed within those
+matched records. They do not supply eigenvector information, bounds
+on the full KKT factor or a reconstruction of the sensitivity of
+each physical constraint. Figure~\ref{fig:conditioning} shows the
+recorded worst accepted discrepancy at each condition point, so the
+paired medians can be interpreted alongside maxima. Maintaining
+both views avoids describing all observations by a central tendency
+when a small number of stress results drive a robustness check.
+
+The C12 repeated-control stream gives an additional direct comparison
+of cold and prepared operations along an oracle-driven common
+trajectory. Its deformations of the cost and bounds are known inputs
+shared across methods. The observed warm advantages in Table
+\ref{tab:component-comparisons} are paired by frame and accompanied
+by Figure~\ref{fig:stream-reuse}. Their use is descriptive because
+neighboring frames share state and each frame is observed once.
+The prepared mode can simultaneously keep solver memory, symbolic
+or numeric factors where applicable, and previous iterates.
+The paired stream therefore tests the entire configured reuse path.
+Its inferred latency change cannot be attributed exclusively to
+the first iterate, matrix preparation, or the scalar proximal map.
+No amount of retrospective grouping turns those correlated retention
+choices into independent interventions.
+
+The apparent mechanisms behind the primary estimate remain
+falsifiable. A measurement specifically targeting a per-row update
+cost would hold the sparse structure and factorization fixed,
+use equivalent transformed and original residuals, and report
+the cost for admitted finite sides and hard-row checks before and
+after the update. A complementary measurement targeting numerical
+preparation would hold equivalent objectives, original accuracy
+and data ingress fixed while recording the sparse factor ordering,
+fill, and exposed allocations under both formulations. The
+historical experiment instead measures the full multi-stage
+operation under real compiled packages. A smaller formulation
+together with a negative aggregate timing result warrants examining
+those mechanisms, while the data support only a comparison of the
+actual registered implementations.
+
+\subsection{Interpretation, uncertainty and reproduction}\label{sec:separable-interpretation}
+
+There are three logically different statements supported by the
+original evidence. The finite-side shift and lifting equality is
+a mathematical statement for the nonnegative convex price domain.
+The comparison of computed original objectives and hard errors
+is an empirical contract over tested executable inputs. The
+confidence interval and endpoint are statistical evidence about
+the registered policy, methods and sampling regime. Even when
+all three statements hold together, their domains differ. The
+mathematical equivalence has no time unit. The specific numerical
+checks do not protect untested physical data, and the confidence
+interval reflects only six observed source clusters on one
+computer. Treating any one form of evidence as a substitute
+for the other would change the conclusion a practitioner can
+justify.
+
+The original run used the verified native engine source
+\path|d0c69ed974d577ba02adbd4806332270d9425651|, and
+the archived data identify the exact protocol, built engine and
+retained measured rows. The original raw trial journal and its
+summary are checked independently of the environment that
+compiles this paper. Running the diagnostic generator opens
+those exact input bytes and reconciles the 24 problems, seven
+repetitions, 168 paired observations and prespecified denominator.
+It derives the additional descriptive views from the immutable
+observations. The stored confidence interval is read directly,
+so the result remains the one computed under the registered
+seed-cluster procedure. The source inspection is reproducible
+without executing a solver, rediscovering a benchmark suite or
+choosing a new seed sequence.
+
+Dynamic control design introduces another inference boundary.
+The physical controller would use its optimization result
+within a feedback loop. A changed model cost, online
+disturbance, or coupled thermal state can change which rows
+activate and how conditioning evolves. The common C12 stream
+is useful for a same-input solver test. It cannot establish
+that controllers separately driven by the investigated method
+would generate the same next state or satisfy an actuator
+reliability objective. Those would be different experiments
+requiring physical disturbance traces, closed-loop acceptance
+and a separate safety definition \cite{mayne,rawlings,kerrigan}.
+The retained contribution of the original study is narrower:
+the side-specific calculation preserves the intended separable
+objective and does not establish the desired matched timing
+improvement in the complete measured operation.

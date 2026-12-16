@@ -3,6 +3,11 @@
 *.ps1 text eol=crlf
 *.pdf binary
 
+# Scientific runtime admission compares these owned source bytes with literal Git blobs.
+/data-pipeline/** text eol=lf
+/docs/contracts/examples/** text eol=lf
+/docs/contracts/schemas/** text eol=lf
+
 # Exact independent review and compiler receipts retain their hash-bound bytes.
 /manuscripts/*/independent-review.json -text whitespace=cr-at-eol
 /manuscripts/*/independent-public-manuscripts-review.json -text whitespace=cr-at-eol

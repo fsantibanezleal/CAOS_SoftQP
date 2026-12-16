@@ -1,0 +1,18 @@
+% Dataflow follows stream_inputs, native_labels, training, evaluation_models,
+% heldout_inputs, evaluation_dispatch and their exact learning catalog boundaries.
+\begin{figure}[htbp]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}ccc@{}}
+\multicolumn{3}{c}{\fbox{\parbox[c][2.6em][c]{.79\linewidth}{\centering Canonical sources, frames and disjoint roles}}}\\
+$\downarrow$ && $\downarrow$\\[2pt]
+\fbox{\parbox[c][3.8em][c]{.37\linewidth}{\centering Separate train, validation\\and calibration projections}} &
+\hspace{1.5em} &
+\fbox{\parbox[c][3.8em][c]{.37\linewidth}{\centering Isolated test projection\\and native reference proof}}\\
+$\downarrow$ selected model roster && $\downarrow$ verified test evidence\\[2pt]
+\multicolumn{3}{c}{\fbox{\parbox[c][2.6em][c]{.79\linewidth}{\centering Frozen model roster and test-local numerical worker}}}\\
+\multicolumn{3}{c}{$\downarrow$}\\
+\multicolumn{3}{c}{\fbox{\parbox[c][2.6em][c]{.79\linewidth}{\centering Owned trial records, diagnostics and checksummed export}}}
+\end{tabular}
+\caption{Offline data flow from physical source and frame manifests to role-scoped training and test evidence, followed by checked trial and export artifacts.}\label{fig:learning-architecture}
+\end{figure}
