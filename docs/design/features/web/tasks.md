@@ -17,7 +17,7 @@ Each requirement retains its own positive/behavioral gate and its distinct hosti
 
 | Requirement | Dependency unit | Required gate from the current specification | Current convergence boundary |
 |---|---|---|---|
-| [WB-006](requirements.md) | W2 | `frontend/src/pages/Introduction.test.tsx::the Introduction opens on the executive view rendered from content/executive.json at schema 2.0.0` | Implementation mapped; current gate execution is a separate acceptance obligation. |
+| [WB-006](requirements.md) | W2 | `frontend/src/pages/Introduction.test.tsx::the Introduction opens on the executive view rendered from content/executive.json at schema 2.1.0` | Implementation mapped; current gate execution is a separate acceptance obligation. |
 | [WB-007](requirements.md) | W1 | `frontend/src/content/executive.test.ts::the example executive data is valid against schema 2.1.0` (and `the example illustrations use only theme tokens and carry both languages`, `the pain and the proposal share the setting, so the change is visible between them`) | Implementation mapped; current gate execution is a separate acceptance obligation. |
 | [WB-008](requirements.md) | W2 | `frontend/src/App.test.tsx::the root and the catch-all render the shell landing, which opens the Introduction and keeps an old App link` | Implementation mapped; current gate execution is a separate acceptance obligation. |
 | [WB-010](requirements.md) | W2 | `frontend/src/App.test.tsx::the example header lists the six routes in the decided order, the App leftmost` (and `the routes are the standard ones, the App first and at /app, the landing on the Introduction`) | Implementation mapped; current gate execution is a separate acceptance obligation. |
