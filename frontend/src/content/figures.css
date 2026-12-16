@@ -1,0 +1,20 @@
+.template-flow-figure { container-type: inline-size; width: 100%; --flow-tone: var(--color-accent); }
+.template-flow-figure[data-tone="good"] { --flow-tone: var(--color-good); }
+.template-flow-figure[data-tone="warn"] { --flow-tone: var(--color-warn); }
+.template-flow-sequence { display: flex; align-items: stretch; gap: 8px; padding: 12px 0; }
+.template-flow-node {
+  flex: 1 1 0; min-width: 0; min-height: 64px; box-sizing: border-box; padding: 16px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--color-border); border-left: 6px solid var(--flow-tone); border-radius: 8px;
+  background: var(--color-surface-2); color: var(--color-fg); text-align: center;
+  font-size: 14px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere;
+}
+.template-flow-edge { flex: 0 0 32px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--color-fg-subtle); font-size: 14px; line-height: 1.5; }
+.template-flow-edge svg { flex-shrink: 0; }
+/* Five readable nodes, each with its own padding, plus four directed gaps. */
+@container (max-width: 1050px) {
+  .template-flow-sequence { flex-direction: column; align-items: stretch; }
+  .template-flow-node { flex-basis: auto; }
+  .template-flow-edge { flex-basis: auto; min-height: 32px; flex-direction: row; gap: 8px; }
+  .template-flow-edge svg { transform: rotate(90deg); }
+}

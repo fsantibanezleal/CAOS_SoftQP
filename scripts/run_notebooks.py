@@ -176,6 +176,41 @@ def same_bytes(a: Path, b: Path) -> bool:
     return a.read_bytes().replace(b"\r\n", b"\n") == b.read_bytes().replace(b"\r\n", b"\n")
 
 
+def copy_root_requirements(source: Path, work: Path) -> None:
+    """Preserve ordinary manifest inputs after complete preflight, never install them.
+
+    This trusted-project copy is not an atomic sandbox against concurrent mutation.
+    A previous notebook must not turn a later copy into a redirected or hard-link write.
+    """
+    def redirected(path: Path) -> bool:
+        return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+
+    def matching(name: str) -> bool:
+        return name.startswith("requirements") and name.endswith(".txt")
+
+    if redirected(work) or (work.exists() and not work.is_dir()):
+        raise ValueError("the check-copy work root is not an ordinary directory")
+    manifests = sorted((p for p in source.iterdir() if matching(p.name)), key=lambda p: p.name)
+    names = {p.name for p in manifests}
+    folded = {name.casefold() for name in names}
+    if len(folded) != len(names):
+        raise ValueError("root requirement manifest names have a casefold collision")
+    for path in manifests:
+        if redirected(path) or not path.is_file():
+            raise ValueError(f"root requirement input is not an ordinary file: {path.name}")
+    existing = list(work.iterdir()) if work.exists() else []
+    for path in existing:
+        if not matching(path.name) and path.name.casefold() not in folded:
+            continue
+        if path.name not in names:
+            raise ValueError(f"unexpected or ambiguously named requirement input: {path.name}")
+        if redirected(path) or not path.is_file() or path.stat().st_nlink > 1:
+            raise ValueError(f"requirement destination is not an ordinary single-link file: {path.name}")
+    work.mkdir(parents=True, exist_ok=True)
+    for path in manifests:
+        shutil.copy2(path, work/path.name)
+
+
 def method_problems() -> list[str]:
     """What stops the run before any notebook executes: a method package of ``product.json`` that is not installed here or has no
     exact pin, and a notebook cell that defines a name a method package defines. The rules are the static check's, which this
@@ -267,11 +302,16 @@ def main() -> int:
             if tmp_root is not None:
                 # a copy of the repository's inputs at the same relative depth: the notebook reads `../../../data/...`
                 work = tmp_root / "repo"
-                for item in ("data", "data-pipeline", "docs", "content", "models", "manuscripts", "notebooks"):
-                    if (ROOT / item).exists() and not (work / item).exists():
-                        shutil.copytree(ROOT / item, work / item, ignore=shutil.ignore_patterns("__pycache__", ".ipynb_checkpoints"))
-                work.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / "VERSION", work / "VERSION")  # the pipeline package reads it at import
+                try:
+                    copy_root_requirements(ROOT, work)
+                    for item in ("data", "data-pipeline", "docs", "content", "models", "manuscripts", "notebooks"):
+                        if (ROOT / item).exists() and not (work / item).exists():
+                            shutil.copytree(ROOT / item, work / item, ignore=shutil.ignore_patterns("__pycache__", ".ipynb_checkpoints"))
+                    shutil.copy2(ROOT / "VERSION", work / "VERSION")  # the pipeline package reads it at import
+                except (OSError, ValueError) as error:
+                    failures.append(rel)
+                    print(f"  FAIL  {rel}: input snapshot failed: {error}")
+                    continue
                 src = work / rel
             else:
                 src = book

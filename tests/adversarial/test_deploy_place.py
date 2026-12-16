@@ -14,6 +14,7 @@ def deployment(
     pages: bool = False,
     service: bool = False,
     nginx: str | None = None,
+    cname: str | None = "product.example.org",
 ) -> Path:
     repo = make_tree(root, "scripts/check_deploy_place.py")
     deploy = repo / "deploy"
@@ -27,6 +28,10 @@ def deployment(
         workflow = repo / ".github" / "workflows" / "deploy-pages.yml"
         workflow.parent.mkdir(parents=True)
         workflow.write_text("name: Deploy Pages\n", encoding="utf-8")
+        if cname is not None:
+            cname_path = repo / "frontend" / "public" / "CNAME"
+            cname_path.parent.mkdir(parents=True, exist_ok=True)
+            cname_path.write_text(cname + ("\n" if cname else ""), encoding="utf-8")
     return repo
 
 
@@ -89,3 +94,19 @@ def test_pages_cannot_keep_a_vps_service_or_site(tmp_path: Path) -> None:
     repo = deployment(tmp_path / "mixed", "pages\n", pages=True, service=True, nginx="site.nginx")
     result = guard(repo, "check_deploy_place.py")
     assert result.returncode == 1 and "VPS files remain" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize("cname", [None, "", "github.io", "user.github.io", "Product.example.org", "bad name.example.org"])
+def test_pages_requires_one_canonical_product_domain(tmp_path: Path, cname: str | None) -> None:
+    repo = deployment(tmp_path / "missing-cname", "pages\n", pages=True, cname=cname)
+    result = guard(repo, "check_deploy_place.py")
+    assert result.returncode == 1 and "CNAME" in result.stdout, result.stdout
+
+
+def test_vps_target_cannot_keep_a_pages_cname(tmp_path: Path) -> None:
+    repo = deployment(
+        tmp_path / "vps-cname", "vps\n", pages=True, service=True, nginx="site.nginx", cname="product.example.org"
+    )
+    (repo / ".github" / "workflows" / "deploy-pages.yml").unlink()
+    result = guard(repo, "check_deploy_place.py")
+    assert result.returncode == 1 and "CNAME remains" in result.stdout, result.stdout

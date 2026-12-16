@@ -76,7 +76,7 @@ The 2026-11-05 candidate pinned published shell 0.20.0. Its v0.20.0 tag peels to
 
 | component | package | version | use | alternative considered |
 |---|---|---|---|---|
-| shell | @fasl-work/caos-app-shell | 0.26.3 | Shared workbench, linked scenes, story, full-stage configurable Focus, URL-restored view state, settled callouts and measured gate | Custom shell duplication |
+| shell | @fasl-work/caos-app-shell | 0.26.7 | Shared workbench, linked scenes, story, full-stage configurable Focus, URL-restored view state, settled callouts and measured gate | Custom shell duplication |
 | tooling | @types/node | 24.19.1 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | @types/react | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | @types/react-dom | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
@@ -91,7 +91,7 @@ The 2026-11-05 candidate pinned published shell 0.20.0. Its v0.20.0 tag peels to
 | tooling | katex | 0.19.1 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | lucide-react | 1.52.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | scientific figures | matplotlib | 3.11.2 | Executed notebook plots | Baked screenshots |
-| codegenerator compatibility | minimatch | 11.0.1 | Reviewed scoped override for the pinned OpenAPI generator | An incompatible Redocly major override |
+| codegenerator compatibility | minimatch | 11.0.10 | Reviewed scoped override for the pinned OpenAPI generator | An incompatible Redocly major override |
 | notebook runner | nbclient | 0.11.0 | Fresh-kernel execution | Unexecuted notebooks |
 | notebook format | nbformat | 5.11.1 | Structured notebook files | Hand-edited output JSON |
 | arrays | numpy | 2.5.4 | Original-space vector arithmetic | Scalar loops |
@@ -99,13 +99,13 @@ The 2026-11-05 candidate pinned published shell 0.20.0. Its v0.20.0 tag peels to
 | tooling | openapi-typescript | 7.13.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | independent oracle | osqp | 1.1.3 | Stock explicit-lift reference | Same native fork as the only oracle |
 | CI tooling | packaging | 26.3 | Parse the coupled-study dependency constraints in CI | Hand-parsed version requirements |
-| tooling | playwright | 1.63.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
+| tooling | playwright | 1.66.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tests | pytest | 9.2.0 | Native, contract and adversarial checks | Manual-only checks |
 | manuscript PDF inspection | pypdf | 6.21.4 | Read PDF objects in the raster-refusal tests | Raster figures passing as vector assets |
 | CI tooling | pyyaml | 6.0.2 | Parse workflow YAML before trunk promotion | Text-only workflow validation |
 | tooling | react | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | react-dom | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
-| tooling | react-router | 8.4.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
+| tooling | react-router | 8.5.4 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | lint | ruff | 0.15.18 | Static Python source validation | Unpinned formatting |
 | sparse matrices | scipy | 1.18.1 | CSC assembly and convexity checks | Dense-only storage |
 | native engine | softqp | 0.1.0 | Pinned native generalized and asymmetric solver | Separate package over internal distribution |
@@ -330,3 +330,7 @@ The registered revision is complete: 48 development, 144 heldout and 18 robustne
 The registered primary has144heldoutinstances, sixseedclusters and ninefailedpairs. Its score−212.449874656751%,95%interval[−225.33661821558257%,−192.87375906532098%] fails the10%acceptance criterion. Both BS-1 and BS-2 remain unaccepted improvement hypotheses. The published negative manuscript covers BS-2 without declaring successful novelty, general superiority or a qualified product release. The additional EN/ES worked lesson executes the real public SDK2 through an explicit external process boundary, separated from the SDK1 kernel and frozen campaign. See coupled-lessons requirements and the coupled-study manuscript for derivations and honest evidence.
 
 All 33 CAOS product requirements are traced to implemented specifications, real controls and explicit residuals in [the normative crosswalk](caos-requirements.md). This coverage map does not override either negative scientific outcome.
+
+## Released template integration
+
+This candidate adopts CAOS_PRODUCT_TEMPLATE 0.15.019 and published CAOS App Shell 0.26.7. The Pages deployment consumes the artifact built and checked in CI. The live check requires the configured custom HTTPS origin and exact release SHA. Installed-consumer and scientific acceptance remain separate gates.

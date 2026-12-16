@@ -14,7 +14,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { declaredFiles, INDEX_REL } from './declared.mjs';
+import { declaredFiles, INDEX_REL, requireCopyDestination } from './declared.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..');
@@ -27,7 +27,15 @@ if (!existsSync(join(derived, INDEX_REL))) {
   console.error(`[copy-data] ${INDEX_REL} is missing under ${derived}: run the pipeline first (scripts/precompute)`);
   process.exit(1);
 }
-const { index, declared, missing, tolerated, problems } = declaredFiles(derived);
+let listing;
+try {
+  listing = declaredFiles(derived);
+  requireCopyDestination(repo, out, derived);
+} catch (error) {
+  console.error(`[copy-data] preflight: ${error.message}`);
+  process.exit(1);
+}
+const { index, declared, missing, tolerated, problems } = listing;
 const stopping = missing.filter((rel) => !tolerated.includes(rel));
 for (const rel of tolerated) console.warn(`[copy-data] WARN ${rel} is absent, as readiness.json declares (partial): the site says not available yet`);
 if (stopping.length || problems.length) {
@@ -38,7 +46,7 @@ if (stopping.length || problems.length) {
 rmSync(out, { recursive: true, force: true });
 for (const rel of declared.filter((r) => !tolerated.includes(r))) {
   mkdirSync(dirname(join(out, rel)), { recursive: true });
-  cpSync(join(derived, rel), join(out, rel));
+  cpSync(join(derived, rel), join(out, rel), { dereference: true });
 }
 let summary = `[copy-data] root ${derived}: ${declared.length - tolerated.length} declared files (${index.cases.length} cases, ${tolerated.length} declared absent) -> public/data`;
 
