@@ -81,7 +81,7 @@ def next_step(number, detail=""):
     print(f"Next: scripts/local/{names[number]}.ps1 (or bash scripts/local/{names[number]}.sh){detail}")
 
 
-NODE_RANGE = "^22.12.0 || ^24.0.0 || >=26.0.0"
+NODE_RANGE = "^22.22.0 || ^24.0.0 || >=26.0.0"
 
 
 def compatible_node(root, version):
@@ -93,7 +93,7 @@ def compatible_node(root, version):
     if declared != NODE_RANGE or locked != declared:
         raise Failure(f"Frontend package and lock must declare the supported Node range {NODE_RANGE}.")
     major, minor, patch = version
-    return (major == 22 and (minor, patch) >= (12, 0)) or major == 24 or major >= 26
+    return (major == 22 and (minor, patch) >= (22, 0)) or major == 24 or major >= 26
 
 
 def prerequisites(root, install=False, announce=True):

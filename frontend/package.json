@@ -12,16 +12,17 @@
     "contracts:check": "node scripts/gen-contract-types.mjs --check",
     "build": "node scripts/gen-contract-types.mjs --check && tsc --noEmit && vite build && node scripts/materialize-routes.mjs",
     "preview": "node scripts/serve.mjs",
-    "test": "node --test scripts/codegen-compatibility.test.mjs && vitest run",
+    "test": "node --test --test-concurrency=1 scripts/codegen-compatibility.test.mjs scripts/normalize-contract-document.test.mjs && vitest run",
+    "check:story": "node scripts/check_story_mode.mjs",
     "gate": "node scripts/check_story_mode.mjs && node --test scripts/check_focus_mode.test.mjs && node scripts/gate.mjs"
   },
   "dependencies": {
-    "@fasl-work/caos-app-shell": "0.26.3",
+    "@fasl-work/caos-app-shell": "0.26.7",
     "katex": "0.19.1",
     "lucide-react": "^1.52.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "react-router": "^8.4.0",
+    "react-router": "^8.5.3",
     "uplot": "^1.6.32",
     "zustand": "^5.0.15"
   },
@@ -32,17 +33,17 @@
     "@vitejs/plugin-react": "^6.1.1",
     "ajv": "8.20.0",
     "openapi-typescript": "7.13.0",
-    "playwright": "^1.63.0",
+    "playwright": "1.66.0",
     "typescript": "~5.9.3",
     "vite": "8.3.5",
     "vitest": "^5.0.3"
   },
   "engines": {
-    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+    "node": "^22.22.0 || ^24.0.0 || >=26.0.0"
   },
   "overrides": {
     "@redocly/openapi-core": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.10"
     }
   }
 }

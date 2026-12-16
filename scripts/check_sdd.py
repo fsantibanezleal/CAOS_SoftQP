@@ -2,15 +2,15 @@
 """T10, the SDD gate (ADR-0075, ADR-0078): a design document exists, and every requirement names a gate that is real.
 
 Mirrored from CAOS_OreFlow's scripts/check_sdd.py (the validated reference, 2026-09-28), with two additions: the
-ADR-fit section ADR-0078 requires in every SDD, and named TypeScript test cases (``file.test.ts::name``) checked the
+ADR-fit section ADR-0078 requires in every SDD, and named TypeScript/JavaScript test cases (``file.test.ts::name``) checked the
 way pytest cases are. Hardened after the adversarial reviews of the shell's port (PR #100) and of release 0.05.000
-(CAOS_MANAGE ``wip/product-template/review-0-05-000-guards-2026-10-11.md``): a gate is a live test, never a name that
+(including its adversarial guard review): a gate is a live test, never a name that
 only appears in a string, a comment, another test's body or a skipped test.
 
 Checks, in increasing strength:
 
 0. **The executive view** (CAOS_MANAGE ``conventions/problem-context-first.md``, decided 2026-10-13; template 0.07.000): the
-   product commits ``content/executive.json``, valid against the shell's ``executive.schema.json`` version 2.0.0 (read from
+   product commits ``content/executive.json``, valid against the shell's ``executive.schema.json`` version 2.1.0 (read from
    ``frontend/node_modules/@fasl-work/caos-app-shell/src/content/``; without ``npm ci``, or with an older schema, the check
    fails and says so, never passes), each finding naming the field path. The file frames a problem space for a decision
    maker: a title, a key statement, headline figures, the five sub-tabs (pain, context, situation, trends, proposal) at their
@@ -36,7 +36,7 @@ Checks, in increasing strength:
    unique across all features. A folder of ``features/`` with no ``requirements.md`` is a finding.
 3. **The named gate exists and can fail.** A gate cell names at least one file in backticks. Every named file is on
    disk inside the repository. ``path::name`` names a test in a Python test file (``tests/**`` or ``test_*.py``) or a
-   TypeScript one (``*.test.ts``, ``*.test.tsx``, ``*.spec.*``): the name is a module-level ``def test_*`` (or a method of
+   TypeScript/JavaScript one (``*.test.ts``, ``*.test.tsx``, ``*.test.js``, ``*.test.jsx``, ``*.test.mjs``, ``*.spec.*``): the name is a module-level ``def test_*`` (or a method of
    a ``class Test*``) found by parsing the file, or the whole first string argument of an ``it(``/``test(`` call that
    starts its line (not inside a string, a comment or another test's body), and it is not skipped (``@pytest.mark.skip``,
    ``skipif(True)``, ``pytestmark``, ``pytest.skip`` at module level or first in the body; ``.skip``, ``.todo``, ``xit``,
@@ -87,6 +87,7 @@ import ast
 import json
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
@@ -108,7 +109,7 @@ BRIEF = "Executive brief"
 GUIDE = "see docs/guides/06_executive-brief.md"
 EXEC_FILE = "content/executive.json"
 EXEC_SCHEMA = "frontend/node_modules/@fasl-work/caos-app-shell/src/content/executive.schema.json"
-EXEC_SCHEMA_VERSION = "2.0.0"  # the contract: the schema of shell 0.13.x and 0.14.x; an older installed schema is refused
+EXEC_SCHEMA_VERSION = "2.1.0"  # exact contract installed by the pinned shell 0.26.7; an older schema is refused
 # The 4 C's of the proposal, in order (conventions/problem-context-first.md): the shell's FOUR_CS names, English and Spanish.
 FOUR_CS = (("Choice", "Elección"), ("Context", "Contexto"), ("Cost", "Costo"), ("Control", "Control"))
 MAX_WORDS = 30
@@ -136,7 +137,7 @@ VALIDATION_HEAD = ["requirement", "adversarial check", "gate"]
 ID_OK = re.compile(r"^[A-Z]{2,}-\d+[a-z]?$")
 ID_TOKEN = re.compile(r"(?<![A-Za-z0-9-])(?!ADR-)[A-Z]{2,}-\d{3}[a-z]?\b")
 TICKED = re.compile(r"`([^`]+)`")
-FILE_LIKE = re.compile(r"^[\w./<>*-]+\.(py|ts|tsx|mjs|js|json|md|yml|yaml)(::[^`]+)?$")
+FILE_LIKE = re.compile(r"^[\w./<>*-]+\.(py|ts|tsx|mjs|js|jsx|json|md|yml|yaml)(::[^`]+)?$")
 STATUS_ANY = re.compile(r"^Status:\s*(\S*)\s*$", re.M | re.I)
 HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".mjs", ".sh", ".ps1"}
@@ -362,9 +363,9 @@ def schema_findings(data: dict) -> list[str]:
         validator = jsonschema.Draft202012Validator(schema)
     except (ValueError, OSError, jsonschema.SchemaError) as e:
         return [f"{EXEC_SCHEMA} cannot be read as a JSON Schema: {e}"]
-    if f"version {EXEC_SCHEMA_VERSION}" not in str(schema.get("title", "")):
+    if schema.get("title") != f"CAOS executive view data, version {EXEC_SCHEMA_VERSION}":
         return [f"{EXEC_SCHEMA} is not version {EXEC_SCHEMA_VERSION} (its title says {schema.get('title')!r}): the executive view is written to "
-                f"schema {EXEC_SCHEMA_VERSION} of shell 0.13.x and 0.14.x; run 'npm ci' in frontend/ with the pinned shell"]
+                f"schema {EXEC_SCHEMA_VERSION} of the pinned shell; run 'npm ci' in frontend/ with the pinned shell"]
     out: list[str] = []
     for err in sorted(validator.iter_errors(data), key=lambda e: [str(p) for p in e.absolute_path]):
         where = field_path(err.absolute_path)
@@ -460,6 +461,8 @@ def text_fields(d: dict) -> list[tuple[str, dict, int | None, int | None]]:
         figure(f"pain.figures[{i}]", f)
     for i, c in enumerate(pain["causes"]):
         add(f"pain.causes[{i}].cause", c["cause"])
+        if "weight_note" in c:
+            add(f"pain.causes[{i}].weight_note", c["weight_note"], 1, 8)
     add("context.key_message", context["key_message"], 1)
     for i, p in enumerate(context["paragraphs"]):
         add(f"context.paragraphs[{i}]", p, None, MIN_PARAGRAPH_WORDS)
@@ -528,7 +531,7 @@ def rules_findings(d: dict) -> list[str]:
         if row["c"]["en"] != en or row["c"]["es"] != es:
             found = f'"{row["c"]["en"]}" and "{row["c"]["es"]}"'
             add(f"proposal.four_cs[{i}].c", f'must be "{en}" in English and "{es}" in Spanish (the 4 C\'s in order); found {found}')
-    total = sum(c["weight"] for c in d["pain"]["causes"])
+    total = sum(c["weight"] for c in d["pain"]["causes"] if c["weight"] is not None)
     if total > 100:
         add("pain.causes", f"the weights add to {total} percent; non-overlapping causes add to at most 100")
     roles = {(r["role"]["en"], r["role"]["es"]) for r in d["situation"]["roles"]}
@@ -919,10 +922,16 @@ def _module_skipped(tree: ast.Module) -> bool:
     return False
 
 
+@lru_cache(maxsize=128)
+def _python_tree(path: Path, source: str) -> ast.Module:
+    """Reuse syntax only: callers reread full contents, and parse exceptions are never cached."""
+    return ast.parse(source)
+
+
 def py_test_state(path: Path, name: str) -> str:
     """'ok', 'skipped', 'absent' or 'unparsable' for a test of a Python file (parsed, so a def in a string or a comment is no test)."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = _python_tree(path.resolve(), path.read_text(encoding="utf-8"))
     except (SyntaxError, ValueError):
         return "unparsable"
     target = name.split("[")[0]
@@ -992,7 +1001,7 @@ def py_skip_condition(path: Path, name: str) -> str | None:
     package the repository does not pin, in the test or at module level. An importorskip of a pinned package is a
     precondition of the documented setup, not a missing tool."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = _python_tree(path.resolve(), path.read_text(encoding="utf-8"))
     except (SyntaxError, ValueError):
         return None
     pinned = pinned_packages()
@@ -1131,8 +1140,8 @@ def gate_findings(rel: str, rid: str, gate: str, *, adversarial: bool = False) -
                 out.append(f"{rel} {rid}: {path_part} is neither a test file nor a script under scripts/ or frontend/scripts/; "
                            "a plain path gate cannot be a document or a data file")
             continue
-        if path.suffix not in {".py", ".ts", ".tsx"} or not is_test_file(path_part):
-            out.append(f"{rel} {rid}: {path_part}::{test} names a test in {path_part}, which is not a Python or TypeScript test file")
+        if path.suffix not in {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs"} or not is_test_file(path_part):
+            out.append(f"{rel} {rid}: {path_part}::{test} names a test in {path_part}, which is not a Python, TypeScript or JavaScript test file")
             continue
         state = test_state(path, test)
         if state == "skipped":
@@ -1239,6 +1248,7 @@ def requirement_rows(text: str) -> tuple[list[dict[str, str]], list[str]]:
 
 
 def main() -> int:
+    _python_tree.cache_clear()
     findings = sdd_findings()
     live = planned = 0
     skipped: list[str] = []

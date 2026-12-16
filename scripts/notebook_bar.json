@@ -73,6 +73,11 @@
     "La conclusión está condicionada a",
     "La siguiente celda lee solo evidencia confirmada"
   ],
+  "placeholder": {
+    "tokens": ["PLACEHOLDER", "TODO", "TBD", "FIXME"],
+    "phrases": ["lorem ipsum", "to be written", "write this section", "coming soon", "por completar", "por escribir",
+                "pendiente de redactar", "próximamente"]
+  },
   "floors": {
     "method_cells": {
       "1": 3,
