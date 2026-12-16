@@ -2,7 +2,7 @@
 
 EARS (Mavin et al., RE'09, doi:10.1109/RE.2009.9). Every requirement names the gate that fails when it is violated.
 This feature holds the executive view standard (the product problem-context standard, established 2026-10-12 and 2026-10-13): the executive view frames the problem space for a decision maker, general, never a client and never a pitch;
-it is one data file the shell renders, `content/executive.json`, valid against the shell's `executive.schema.json` 2.0.0
+it is one data file the shell renders, `content/executive.json`, valid against the shell's `executive.schema.json` 2.1.0
 (a landing block and five sub-tabs: the pain, the context, the current situation, the trends, the proposal), with three
 illustrations; the product lands on it while the App stays the leftmost tab (App, Introduction, Methodology, Implementation,
 Experiments, Benchmark) and every documentation route takes the full width; the design document names the file and restates nothing. The
@@ -11,7 +11,7 @@ the template's pages adopt them.
 
 | ID | Requirement | Gate |
 |---|---|---|
-| WB-006 | THE Introduction SHALL render the shell's `ExecutiveView` from `content/executive.json` as its first and default view, with the technical view second and nothing else beside the executive view. | `frontend/src/pages/Introduction.test.tsx::the Introduction opens on the executive view rendered from content/executive.json at schema 2.0.0` |
+| WB-006 | THE Introduction SHALL render the shell's `ExecutiveView` from `content/executive.json` as its first and default view, with the technical view second and nothing else beside the executive view. | `frontend/src/pages/Introduction.test.tsx::the Introduction opens on the executive view rendered from content/executive.json at schema 2.1.0` |
 | WB-007 | THE example's `content/executive.json` SHALL satisfy the shell's `validateExecutive` (writing limits in both languages, the 4 C's in order, a linked source for every figure and claim), frame a problem space without naming an organisation or the product, and its three illustrations (pain, situation, proposal) SHALL be scenes coloured only with theme tokens, declare no chart, carry labels in English and Spanish, and the pain and the proposal SHALL share one setting. | `frontend/src/content/executive.test.ts::the example executive data is valid against schema 2.1.0` (and `the example illustrations use only theme tokens and carry both languages`, `the pain and the proposal share the setting, so the change is visible between them`) |
 | WB-008 | THE product SHALL land on the Introduction's executive view: the root and every unknown path SHALL render the shell's `Landing`, the App SHALL be served at `/app`, and an old App link SHALL keep its query string and hash. | `frontend/src/App.test.tsx::the root and the catch-all render the shell landing, which opens the Introduction and keeps an old App link` |
 | WB-010 | THE header SHALL list the routes in the order App, Introduction, Methodology, Implementation, Experiments, Benchmark, the App leftmost, WHATEVER route the product lands on. | `frontend/src/App.test.tsx::the example header lists the six routes in the decided order, the App leftmost` (and `the routes are the standard ones, the App first and at /app, the landing on the Introduction`) |
