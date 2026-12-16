@@ -62,3 +62,33 @@ def test_live_check_refuses_noncanonical_cname_before_network(
     (tmp_path / "frontend" / "public" / "CNAME").write_text(cname + "\n", encoding="utf-8")
     monkeypatch.setattr(check_live, "get", lambda _: pytest.fail("network must not be opened for invalid CNAME"))
     assert check_live.main() == 1
+
+
+@pytest.mark.parametrize(("final", "allowed"), [
+    ("https://product.example.org:443/app/", True),
+    ("https://user.github.io/app/", False),
+    ("http://product.example.org/app/", False),
+    ("https://product.example.org:444/app/", False),
+    ("https://user@product.example.org/app/", False),
+    ("https://product.example.org:bad/app/", False),
+])
+def test_live_response_must_remain_on_the_configured_https_origin(monkeypatch, final, allowed):
+    class Response:
+        status = 200
+        headers = {"content-type": "text/html"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def geturl(self):
+            return final
+
+        def read(self):
+            return b"<html/>"
+
+    monkeypatch.setattr(check_live.urllib.request, "urlopen", lambda *args, **kwargs: Response())
+    status, _, _ = check_live.get("https://product.example.org/app")
+    assert (status == 200) is allowed
