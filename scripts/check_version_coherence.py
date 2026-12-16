@@ -4,20 +4,24 @@
 Fails when:
   - VERSION is not X.XX.XXX;
   - frontend/package.json's version is not the semver form of VERSION (0.02.000 -> 0.2.0);
-  - the top entry of CHANGELOG.md is not VERSION;
+  - the top entry of CHANGELOG.md is not VERSION. Between releases an `## [Unreleased]` entry may sit above it and
+    collects the work merged into develop; VERSION and the baked documents move only with the release bake, so develop
+    stays green between releases (a bumped VERSION marks every baked document stale). On main (`GITHUB_REF` is
+    `refs/heads/main`) or with `--release`, an Unreleased entry fails: a release names its version;
   - a source file writes a version literal (X.XX.XXX) in CODE instead of reading VERSION (Python, TypeScript,
     TSX, JavaScript modules). Comments, docstrings and the prose of the documentation pages are history, not a
     source: "Until 0.05.000 the gate never read the benchmark" explains why a check exists and stays
     (CAOS_PRODUCT_TEMPLATE#19, found adopting the base on CAOS_Fragmenta: 23 of its 26 reports were history);
   - VERSION is behind the latest vX.XX.XXX tag.
 Every manifest records the version it was baked with; that is a record, not a source, so data/ is not scanned.
-Stdlib only. Usage: python scripts/check_version_coherence.py [repository root]
+Stdlib only. Usage: python scripts/check_version_coherence.py [repository root] [--release]
 """
 from __future__ import annotations
 
 import ast
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -118,7 +122,9 @@ def script_code(text: str) -> list[str]:
 
 
 def main() -> int:
-    root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
+    args = [a for a in sys.argv[1:] if a != "--release"]
+    release = "--release" in sys.argv[1:] or os.environ.get("GITHUB_REF") == "refs/heads/main"
+    root = Path(args[0]).resolve() if args else Path(__file__).resolve().parents[1]
     errs: list[str] = []
     version = (root / "VERSION").read_text(encoding="utf-8").strip()
     if not DISPLAY.match(version):
@@ -128,9 +134,13 @@ def main() -> int:
     if pkg.get("version") != semver(version):
         stated = pkg.get("version")
         errs.append(f"frontend/package.json version {stated} is not {semver(version)} (VERSION {version})")
-    top = re.search(r"^## \[([^\]]+)\]", (root / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
-    if not top or top.group(1) != version:
-        errs.append(f"the top CHANGELOG entry is {top.group(1) if top else 'missing'}, not {version}")
+    headings = re.findall(r"^## \[([^\]]+)\]", (root / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
+    if headings and headings[0] == "Unreleased":
+        if release:
+            errs.append(f"the top CHANGELOG entry is Unreleased on a release: name it {version} with its date")
+        headings = headings[1:]
+    if not headings or headings[0] != version:
+        errs.append(f"the top CHANGELOG release entry is {headings[0] if headings else 'missing'}, not {version}")
     for base in SCANNED:
         for f in sorted((root / base).rglob("*")):
             rel = f.relative_to(root).as_posix()

@@ -4,7 +4,7 @@ Design version 0.01.000. The solver contribution is a hypothesis subject to proo
 
 Current implementation boundary, 2026-11-22. The prospective R4 extension specifies twelve methods, including two genuinely trained learned methods; there is no learned-method waiver. The separate public SDK0.3.0 supplies the native implementations. The source generator, strict native-run and role bridge, numeric training/resume and calibration orchestration have independently reviewed excluded software controls. Genuine independent I1 registration, full generation, training, held-out evaluation and complete scientific/product qualification remain required. The existing seven-method research preview and both negative studies remain separate immutable evidence. The [method-extension requirements](features/method-extension/requirements.md), [source generator](features/method-extension/generator.md), [native-label boundary](features/method-extension/native-labels.md) and [training boundary](features/method-extension/training.md) define the implemented source interfaces and open production gates.
 
-The current source pins published shell version0.26.4 exactly; complete installed-consumer acceptance is required before release. Context Focus composes the selected scientific stage without changing its group, and its stable Method and costs rail retains native editing/request/import. Other groups retain their own Focus content. Address changes use the live URL and router state so case, scene, method, native evidence, hash and unrelated fields survive direct entry and Back/Forward. Native controls have distinct Focus identifiers and remain reachable in a scrolling phone rail. These behavior requirements are traced by EX-013 to EX-015; full installed-gate and deployment acceptance remain separate.
+The current source adopts CAOS_PRODUCT_TEMPLATE 0.15.019 and pins published shell version 0.26.7 exactly; complete installed-consumer acceptance is required before release. Context Focus composes the selected scientific stage without changing its group, and its stable Method and costs rail retains native editing/request/import. Other groups retain their own Focus content. Address changes use the live URL and router state so case, scene, method, native evidence, hash and unrelated fields survive direct entry and Back/Forward. Native controls have distinct Focus identifiers and remain reachable in a scrolling phone rail. These behavior requirements are traced by EX-013 to EX-015; full installed-gate and deployment acceptance remain separate.
 
 ## Problem and non-goals
 
@@ -82,7 +82,7 @@ The 2026-11-05 candidate pinned published shell 0.20.0. Its v0.20.0 tag peels to
 
 | component | package | version | use | alternative considered |
 |---|---|---|---|---|
-| shell | @fasl-work/caos-app-shell | 0.26.4 | Shared workbench, linked scenes, story, full-stage configurable Focus, URL-restored view state, settled callouts and measured gate | Custom shell duplication |
+| shell | @fasl-work/caos-app-shell | 0.26.7 | Shared workbench, linked scenes, story, full-stage configurable Focus, URL-restored view state, settled callouts and measured gate | Custom shell duplication |
 | tooling | @types/node | 24.19.1 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | @types/react | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | @types/react-dom | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
@@ -97,7 +97,7 @@ The 2026-11-05 candidate pinned published shell 0.20.0. Its v0.20.0 tag peels to
 | tooling | katex | 0.19.1 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | lucide-react | 1.52.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | scientific figures | matplotlib | 3.11.2 | Executed notebook plots | Baked screenshots |
-| codegenerator compatibility | minimatch | 11.0.1 | Reviewed scoped override for the pinned OpenAPI generator | An incompatible Redocly major override |
+| codegenerator compatibility | minimatch | 11.0.10 | Reviewed scoped override for the pinned OpenAPI generator | An incompatible Redocly major override |
 | notebook runner | nbclient | 0.11.0 | Fresh-kernel execution | Unexecuted notebooks |
 | notebook format | nbformat | 5.11.1 | Structured notebook files | Hand-edited output JSON |
 | arrays | numpy | 2.5.4 | Original-space vector arithmetic | Scalar loops |
@@ -105,13 +105,13 @@ The 2026-11-05 candidate pinned published shell 0.20.0. Its v0.20.0 tag peels to
 | tooling | openapi-typescript | 7.13.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | independent oracle | osqp | 1.1.3 | Stock explicit-lift reference | Same native fork as the only oracle |
 | CI tooling | packaging | 26.3 | Parse the coupled-study dependency constraints in CI | Hand-parsed version requirements |
-| tooling | playwright | 1.63.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
+| tooling | playwright | 1.66.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tests | pytest | 9.2.0 | Native, contract and adversarial checks | Manual-only checks |
 | manuscript PDF inspection | pypdf | 6.21.4 | Read PDF objects in the raster-refusal tests | Raster figures passing as vector assets |
 | CI tooling | pyyaml | 6.0.2 | Parse workflow YAML before trunk promotion | Text-only workflow validation |
 | tooling | react | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | tooling | react-dom | 19.3.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
-| tooling | react-router | 8.4.0 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
+| tooling | react-router | 8.5.4 | Locked direct dependency declared in frontend/package-lock.json | Separate custom implementation |
 | lint | ruff | 0.15.18 | Static Python source validation | Unpinned formatting |
 | sparse conic comparison | clarabel | 0.11.1 | Official native cone solver for lifted convex QPs | Reimplemented conic solver |
 | sparse proximal comparison | proxsuite | 0.7.2 | Official sparse ProxQP for the same lifted intervals | Reimplemented proximal solver |
@@ -354,4 +354,4 @@ The [normative crosswalk](caos-requirements.md) preserves the historical require
 
 ## Current released-base adoption
 
-The current source adopts template 0.15.017 (tag source `46b2abcbe79eddebf304498f9c3977413e84bbad`) and published shell 0.26.4 (`e26616e0e6deb85c10437b7adecb0071d4059a3a`). Template source identity is verified from its literal tag during adoption. This brings tracked/decoded content controls, session-relative artifact protection, known published comparison metadata, and executive schema 2.1.0. Product-specific scientific and native UI behavior remains independently validated. The older installed-gate measurements above are historical; no new gate, performance or deployment acceptance is inferred from changing pins.
+The current source is adopting template 0.15.019 (tag source `ac7f16d2ac6084b51973cb4e27ef08dc5d4e8732`) and published shell 0.26.7 (`6d9b64768e3dde351b0085b0e6871db5fde4ab6e`). Template source identity is verified from its literal tag during adoption. This brings tracked/decoded content controls, session-relative artifact protection, known published comparison metadata, and executive schema 2.1.0. Product-specific scientific and native UI behavior remains independently validated. The older installed-gate measurements above are historical; no new gate, performance or deployment acceptance is inferred from changing pins.

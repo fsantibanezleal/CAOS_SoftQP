@@ -140,6 +140,110 @@ def test_adversarial_inventory_admission(tmp_path: Path, path: str) -> None:
     assert result.returncode == 1 and path in result.stdout
 
 
+MAIN_CATALOG = "docs/contracts/catalog.md"
+SECOND_CATALOG = "docs/contracts/learning-catalog.md"
+SECOND_SCHEMA = "docs/contracts/schemas/learned-weights.schema.json"
+
+
+def add_contract_catalog(root: Path, *, identifier="learned-weights", schema=SECOND_SCHEMA) -> Path:
+    manifest_path = root / "product.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["contract_catalogs"] = [MAIN_CATALOG, SECOND_CATALOG]
+    write_json(manifest_path, manifest)
+    write_json(root / SECOND_SCHEMA, {"type": "object"})
+    catalog = root / SECOND_CATALOG
+    catalog.write_text("## Contract inventory\n\n| id | version | schema |\n|---|---|---|\n"
+                       f"| {identifier} | 1.0.0 | `{schema}` |\n", encoding="utf-8")
+    return catalog
+
+
+def test_requires_additional_catalog_coverage_in_both_languages(tmp_path: Path) -> None:
+    root = product(tmp_path)
+    add_contract_catalog(root)
+    omitted = run(root)
+    assert omitted.returncode == 1 and "contracts does not map learned-weights" in omitted.stdout
+    coverage_path = root / "notebooks/coverage.json"
+    coverage = json.loads(coverage_path.read_text(encoding="utf-8"))
+    coverage["contracts"]["learned-weights"] = [REL]
+    write_json(coverage_path, coverage)
+    accepted = run(root)
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    (root / "notebooks/es" / REL).unlink()
+    missing_mirror = run(root)
+    assert "contracts learned-weights names missing" in missing_mirror.stdout
+
+
+@pytest.mark.parametrize("catalogs", [None, [], [SECOND_CATALOG], [MAIN_CATALOG, MAIN_CATALOG],
+                                     [MAIN_CATALOG, "../learning-catalog.md"],
+                                     [MAIN_CATALOG, "docs/contracts/missing.md"]])
+def test_contract_catalog_manifest_refuses_invalid_inventory(tmp_path: Path, catalogs) -> None:
+    root = product(tmp_path)
+    add_contract_catalog(root)
+    manifest = root / "product.json"
+    manifest.write_text(json.dumps({"method_packages": ["scientific-package"], "contract_catalogs": catalogs}),
+                        encoding="utf-8")
+    rejected = run(root)
+    assert rejected.returncode == 1 and "contract_catalogs" in rejected.stdout and not rejected.stderr
+
+
+@pytest.mark.parametrize(("identifier", "schema", "diagnostic"), [
+    ("trace", SECOND_SCHEMA, "duplicate contract ID"),
+    ("learned-weights", "../outside.schema.json", "invalid schema path"),
+    ("learned-weights", "docs/contracts/schemas/missing.schema.json", "invalid schema path"),
+])
+def test_additional_contract_catalog_refuses_bad_schema_or_reused_id(tmp_path: Path, identifier, schema, diagnostic) -> None:
+    root = product(tmp_path)
+    add_contract_catalog(root, identifier=identifier, schema=schema)
+    rejected = run(root)
+    assert rejected.returncode == 1 and diagnostic in rejected.stdout and not rejected.stderr
+
+
+@pytest.mark.parametrize("markup", [("<!--\n", "-->\n"), ("```markdown\n", "```\n"), ("<div hidden>\n", "</div>\n")])
+def test_additional_contract_inventory_must_be_visible(tmp_path: Path, markup) -> None:
+    root = product(tmp_path)
+    catalog = add_contract_catalog(root)
+    catalog.write_text(markup[0] + catalog.read_text(encoding="utf-8") + markup[1], encoding="utf-8")
+    rejected = run(root)
+    assert rejected.returncode == 1 and "no readable nonempty inventory table" in rejected.stdout
+
+
+@pytest.mark.parametrize("separator", ["\n", "\nAnother boundary follows.\n\n"])
+@pytest.mark.parametrize("outer_pipes", [True, False])
+def test_additional_contract_inventory_refuses_split_tables(tmp_path: Path, separator, outer_pipes) -> None:
+    root = product(tmp_path)
+    catalog = add_contract_catalog(root)
+    coverage_path = root / "notebooks/coverage.json"
+    coverage = json.loads(coverage_path.read_text(encoding="utf-8"))
+    coverage["contracts"]["learned-weights"] = [REL]
+    write_json(coverage_path, coverage)
+    first = catalog.read_text(encoding="utf-8")
+    assert run(root).returncode == 0
+    second_schema = "docs/contracts/schemas/learned-threshold.schema.json"
+    write_json(root / second_schema, {"type": "object"})
+    second = f"| id | version | schema |\n|---|---|---|\n| learned-threshold | 1.0.0 | `{second_schema}` |\n"
+    if not outer_pipes:
+        second = "\n".join(line.strip("|").strip() for line in second.splitlines()) + "\n"
+    catalog.write_text(first + separator + second, encoding="utf-8")
+    rejected = run(root)
+    assert rejected.returncode == 1 and "one contiguous table" in rejected.stdout and not rejected.stderr
+
+
+def test_additional_contract_inventory_accepts_omitted_outer_pipes(tmp_path: Path) -> None:
+    root = product(tmp_path)
+    catalog = add_contract_catalog(root)
+    contents = catalog.read_text(encoding="utf-8")
+    rows = "\n".join(line.strip("|").strip() for line in contents.splitlines())
+    catalog.write_text(rows + "\n\nProse may contain a literal A | B example.\n", encoding="utf-8")
+    omitted = run(root)
+    assert omitted.returncode == 1 and "contracts does not map learned-weights" in omitted.stdout
+    coverage_path = root / "notebooks/coverage.json"
+    coverage = json.loads(coverage_path.read_text(encoding="utf-8"))
+    coverage["contracts"]["learned-weights"] = [REL]
+    write_json(coverage_path, coverage)
+    accepted = run(root)
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+
+
 def test_cli_and_ci_are_static(tmp_path: Path) -> None:
     root = product(tmp_path)
     result = run(root, "--report")

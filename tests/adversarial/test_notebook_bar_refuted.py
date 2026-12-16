@@ -81,6 +81,17 @@ def test_adversarial_the_spanish_tree_does_not_escape_a_floor_the_english_tree_m
     assert any("generic filler sentence" in f for f in floors_of(pipe, es, "es"))
 
 
+def test_adversarial_a_cell_that_only_says_placeholder_fails_the_bar(pipe: Path) -> None:
+    """NB-094 (CEFOP_DinHot 0.02.005 report review, finding F-N1): a markdown cell whose whole text is PLACEHOLDER passed every
+    floor of a notebook that otherwise met them, because the bar measured words and sections, not whether a cell was written."""
+    u = unit_module()
+    for lang in ("en", "es"):
+        doc = u.bar_doc(lang, 2)
+        assert not any("placeholder" in f for f in floors_of(pipe, doc, lang))
+        doc["cells"].insert(5, {"cell_type": "markdown", "metadata": {}, "source": ["PLACEHOLDER"]})
+        assert any("holds the placeholder 'PLACEHOLDER'" in f for f in floors_of(pipe, doc, lang)), lang
+
+
 def test_adversarial_a_level_four_notebook_without_a_figure_or_a_table_under_beyond_fails(pipe: Path) -> None:
     findings = floors_of(pipe, unit_module().bar_doc("en", 4, beyond="none"))
     assert any("no figure or table under Evidence" in f for f in findings), findings
