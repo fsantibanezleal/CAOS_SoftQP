@@ -25,12 +25,26 @@ ROOT = Path(__file__).resolve().parents[1]
 CUSTOM_HOSTNAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 
 
+def same_https_origin(requested: str, final: str) -> bool:
+    try:
+        a, b = urlsplit(requested), urlsplit(final)
+        return (a.scheme == b.scheme == "https" and a.hostname == b.hostname
+                and (443 if a.port is None else a.port) == (443 if b.port is None else b.port)
+                and b.username is None and b.password is None)
+    except ValueError:
+        return False
+
+
 def get(url: str) -> tuple[int, str, bytes]:
     req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "User-Agent": "caos-check-live"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
+            if not same_https_origin(url, r.geturl()):
+                return 0, "redirect left the configured HTTPS origin", b""
             return r.status, r.headers.get("content-type", ""), r.read()
     except urllib.error.HTTPError as e:
+        if not same_https_origin(url, e.geturl()):
+            return 0, "redirect left the configured HTTPS origin", b""
         return e.code, e.headers.get("content-type", "") if e.headers else "", e.read() if e.fp else b""
     except urllib.error.URLError as e:
         return 0, str(e.reason), b""
