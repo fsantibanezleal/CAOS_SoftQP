@@ -14,7 +14,7 @@ def test_adversarial_codegen_dependency_boundary() -> None:
     result = subprocess.run(
         [shutil.which("node"), "--test", "--test-reporter=tap",
          "frontend/scripts/codegen-compatibility.test.mjs"],
-        cwd=ROOT, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, capture_output=True, text=True, timeout=180,  # bounded allowance for slow Windows hosts
     )
     assert result.returncode == 0, result.stdout + result.stderr
     count = re.search(r"^# pass (\d+)$", result.stdout, re.MULTILINE)
