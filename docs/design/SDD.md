@@ -252,6 +252,14 @@ The current candidate adopts CAOS_PRODUCT_TEMPLATE 0.15.015 and CAOS App Shell 0
 
 Focus opens with the selected scientific drawing across the full stage and keeps case, method, row, frame and sub-view controls in the shared Shell's initially closed Controls disclosure. A selected Context panel has no scientific drawing, so entering Focus temporarily opens the Problem scene and exiting restores Context and the exact App URL state. A direct `focus=1&view=context` link follows the same rule. The actual scene remains fitted to the measured stage; the drawing must occupy at least 80% of the 1280 × 800 and 1600 × 900 Focus frame when the disclosure is closed. These product behaviors are admitted only with the released shared Shell feature and the installed-package browser gate.
 
+### Current base adoption, 2026-11-22
+
+The candidate updates to CAOS_PRODUCT_TEMPLATE 0.15.014 (release commit `c9ec0e94908ce084b6a62a6a529535c90e44ab57`) and CAOS App Shell 0.26.2 (release commit `e5f6df0e4e0bcbf657480b3d890d95408dc6537d`). The shared chart readout wraps as it grows and restores the keyboard crosshair after the chart rebuilds. The loopback story check launches Chromium without proxy discovery. The product retains its strict catalog and readiness-inventory lane. The installed browser gate and capture review remain required before promotion.
+
+### Focus content and allocation, 2026-11-22
+
+Focus preserves the selected case, group and sub-view. The shared shell keeps the parameter column accessible in an initially closed Controls disclosure. The scientific drawing composes the selected mathematical view and its anchored observations in one surface and fits at least 80% of the 1280 × 800 and 1600 × 900 Focus viewport with the disclosure closed. The explanatory Context group remains available as a separate view without an area claim.
+
 | id | question | data contract | kind | interactions | linked views | placement |
 |---|---|---|---|---|---|---|
 | V1 | Which decisions, interval rows and prices define this optimization? | softqp-case-spec, softqp-case-result | The system. Two-dimensional decision-to-row-to-price schematic; sparse dimensions and each selected row's physical unit | Select a row in the problem or its docked panel; both highlight the same interval. No physical equipment geometry is claimed; grouped inputs without a separable problem remain explicitly unavailable | Constraint inspection panel and selected original-row cursor | App System and story Formulate |
