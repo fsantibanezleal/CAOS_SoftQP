@@ -439,10 +439,23 @@ def bounded_generation_logs(process, stdout, stderr):
     return exceeded, threads
 
 
-def read_marker(path):
-    require(path.stat().st_size <= 8192, "oversize owned slot marker")
-    with path.open("rb") as handle:
-        raw = handle.read(8193)
+def read_marker(path, *, tick=None):
+    # A Windows rename can make a slot marker visible while its rename handle
+    # still denies a concurrent open. Retry only this owned marker boundary.
+    slot = re.fullmatch(r"slot-[0-9]{5}-(start|ack|done)\.json", path.name) is not None
+    deadline = time.monotonic() + 2
+    while True:
+        try:
+            require(path.stat().st_size <= 8192, "oversize owned slot marker")
+            with path.open("rb") as handle:
+                raw = handle.read(8193)
+            break
+        except PermissionError as error:
+            if not slot or getattr(error, "winerror", None) not in (None, 5, 32, 33) or time.monotonic() >= deadline:
+                raise
+            if tick is not None:
+                tick()
+            time.sleep(.01)
     require(len(raw) <= 8192, "oversize owned slot marker")
     return json.loads(raw)
 
@@ -1672,7 +1685,7 @@ def supervise(args):
                         ready, done = (args.run / (name + suffix) for suffix in ("-start.json", "-done.json"))
                         expected_request = entries[slot]["request_sha256"]
                         if slot_started is None and ready.is_file():
-                            marker = read_marker(ready)
+                            marker = read_marker(ready, tick=sample_stage)
                             require(marker["ordinal"] == slot and marker["pid"] in result["owned_pids"] and
                                     marker["request_sha256"] == expected_request, "unexpected active slot marker")
                             slot_started = time.monotonic()
@@ -1682,7 +1695,7 @@ def supervise(args):
                         if slot_started is not None:
                             require(time.monotonic() - slot_started < LIMITS["generate"], "source slot deadline exceeded")
                             if done.is_file():
-                                ended = read_marker(done)
+                                ended = read_marker(done, tick=sample_stage)
                                 require(ended["ordinal"] == slot and ended["pid"] in result["owned_pids"] and
                                         ended["request_sha256"] == expected_request and
                                         0 <= ended["worker_seconds"] < LIMITS["generate"],

@@ -19,11 +19,12 @@ def test_adversarial_actual_profile_recipe_and_retained_render_shape_are_admitte
     raw = b"# excluded retained render bytes\n"
     name = "torch_geometric.nn.conv.le_conv_LEConv_propagate"
     (tmp_path / (name + "_12345678.py")).write_bytes(raw)
+    (tmp_path / "imports.json").write_bytes(b"{}")
     stamp = {"derived_python": {name: {"identity": [len(raw), hashlib.sha256(raw).hexdigest()], "recipe": {}}}}
-    assert V["generation_supervisor_bytes"](tmp_path, {}, stamp) == len(raw)
+    assert V["generation_supervisor_bytes"](tmp_path, {}, stamp, imports_verified=True) == len(raw) + 2
     (tmp_path / (name + "_12345678.py")).write_bytes(b"changed")
-    with pytest.raises(ValueError, match="digest|byte|SHA|identity|size"):
-        V["generation_supervisor_bytes"](tmp_path, {}, stamp)
+    with pytest.raises(ValueError, match="digest|byte|SHA|identity|size|incomplete"):
+        V["generation_supervisor_bytes"](tmp_path, {}, stamp, imports_verified=True)
 
 
 @pytest.mark.parametrize("name", ["arbitrary.json", "slot-05040-start.json", "empty-bytecode-prefix"])
@@ -47,6 +48,44 @@ def test_adversarial_marker_size_refuses_before_a_pending_file_is_created(tmp_pa
     with pytest.raises(ValueError, match="fixed reservation"):
         V["write_marker"](tmp_path, "slot-00000-start.json", {"oversize": "x" * 8192})
     assert not list(tmp_path.iterdir())
+
+
+def test_owned_slot_marker_retries_transient_permission_only(tmp_path, monkeypatch):
+    marker = tmp_path / "slot-00035-ack.json"
+    marker.write_text('{"ordinal": 35}', encoding="utf-8")
+    original = Path.open
+    attempts = []
+    ticks = []
+
+    def transient(path, *args, **kwargs):
+        if path == marker:
+            attempts.append(path)
+            if len(attempts) <= 2:
+                raise PermissionError(13, "sharing violation")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", transient)
+    assert V["read_marker"](marker, tick=lambda: ticks.append(True)) == {"ordinal": 35}
+    assert len(attempts) == 3
+    assert len(ticks) == 2
+    other = tmp_path / "other.json"
+    other.write_text('{"ordinal": 35}', encoding="utf-8")
+    monkeypatch.setattr(Path, "open", lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")))
+    with pytest.raises(PermissionError):
+        V["read_marker"](other)
+
+
+def test_owned_slot_marker_permission_retry_expires_and_preserves_refusal(tmp_path, monkeypatch):
+    marker = tmp_path / "slot-00035-done.json"
+    marker.write_text("{}", encoding="utf-8")
+    clock = SimpleNamespace(now=0.0)
+    fake_time = SimpleNamespace(monotonic=lambda: clock.now,
+                                sleep=lambda seconds: setattr(clock, "now", clock.now + seconds))
+    monkeypatch.setitem(V["read_marker"].__globals__, "time", fake_time)
+    monkeypatch.setattr(Path, "open", lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")))
+    with pytest.raises(PermissionError):
+        V["read_marker"](marker)
+    assert 2 <= clock.now < 2.02
 
 
 def test_adversarial_supervisor_scope_binds_actual_profile_before_traversing_accounting(tmp_path):
