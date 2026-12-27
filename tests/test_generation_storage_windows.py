@@ -345,3 +345,21 @@ def test_adversarial_transaction_close_preserves_primary_and_releases_lock(tmp_p
     assert not b._lock.locked()
     assert b.failure=='original primary failure'
     assert 'close' in ' '.join(getattr(observed,'__notes__',()))
+
+
+def test_excluded_32_frame_campaign_uses_real_policy3_custody(tmp_path):
+    """Exercise the actual trajectory writer, journal and custody barriers on Windows.
+
+    This excluded software control cannot qualify representative-population
+    capacity or authorize a scientific draw.
+    """
+    slot = g.SourceSlot('N12', 5, 'train', 0)
+    fixture = campaign_fixture(tmp_path, slots=(slot,))
+    result = fixture.run()
+    assert result['complete'] and result['source_count'] == 1 and result['frame_count'] == 32
+    assert fixture.draws == [0]
+    budget, = fixture.budgets
+    assert budget.census_count >= 8 and budget.transactions > 32
+    assert budget.opened_count == budget.closed_count
+    assert not (fixture.root / '.generation/attempt-00000/artifacts').exists()
+    assert (fixture.root / '.generation/00000.json').is_file()
