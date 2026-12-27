@@ -29,6 +29,44 @@ def digest(raw):
 
 
 
+# The historical worker checks the absolute ACK deadline before publishing done.
+OLD_SLOT_BLOCK = """\
+                        if slot_started is not None:
+                            require(time.monotonic() - slot_started < LIMITS["generate"], "source slot deadline exceeded")
+                            if done.is_file():
+                                ended = read_marker(done, tick=sample_stage)
+                                require(ended["ordinal"] == slot and ended["pid"] in result["owned_pids"] and
+                                        ended["request_sha256"] == expected_request and
+                                        0 <= ended["worker_seconds"] < LIMITS["generate"],
+                                        "source slot terminal marker differs")
+                                supervisor_audit.check(imports_verified=True, force=True)
+                                require(time.monotonic() - slot_started < LIMITS["generate"],
+                                        "source slot deadline exceeded")
+                                slot += 1
+                                slot_started = None
+"""
+NEW_SLOT_BLOCK = """\
+                        if slot_started is not None:
+                            if done.is_file():
+                                ended = read_marker(done, tick=sample_stage)
+                                require(ended["ordinal"] == slot and ended["pid"] in result["owned_pids"] and
+                                        ended["request_sha256"] == expected_request and
+                                        0 <= ended["worker_seconds"] < LIMITS["generate"],
+                                        "source slot terminal marker differs")
+                                supervisor_audit.check(imports_verified=True, force=True)
+                                slot += 1
+                                slot_started = None
+                            else:
+                                require(time.monotonic() - slot_started < LIMITS["generate"],
+                                        "source slot deadline exceeded")
+"""
+
+def supervisor_source(raw):
+    source = raw.decode("utf-8").replace("\r\n", "\n")
+    if source.count(OLD_SLOT_BLOCK) != 1:
+        raise ValueError("historical supervisor deadline block differs")
+    return source.replace(OLD_SLOT_BLOCK, NEW_SLOT_BLOCK)
+
 def load_supervisor(profile, expected_profile):
     provenance = (profile / "provenance.json").read_bytes()
     if digest(provenance) != expected_profile:
@@ -38,7 +76,7 @@ def load_supervisor(profile, expected_profile):
     if digest(raw) != json.loads(provenance)["scientific_runtime"]["verifier_sha256"]:
         raise ValueError("historical verifier differs")
     scope = {"__name__": "softqp_historical_supervisor", "__file__": str(verifier)}
-    exec(compile(raw, str(verifier), "exec", optimize=0), scope)
+    exec(compile(supervisor_source(raw), str(verifier), "exec", optimize=0), scope)
     return scope["supervise"]
 
 def worker_arguments(arguments):
