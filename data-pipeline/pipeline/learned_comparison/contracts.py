@@ -32,6 +32,7 @@ from . import generation_validation_cache as _pure_cache
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "docs/contracts/schemas"
 DESIGN_MANIFEST_SHA256 = "e098010809f8b4cbb57f04e70279bf0b3f4aa90994be8a1ae022bbb52a4c7fb0"
+SOURCE_ENTROPY_PREFIX = (20261105, 904)
 KINDS = tuple(
     "learning-" + s
     for s in (
@@ -1419,7 +1420,9 @@ def _problem(payload, context, document, *, v2_fixture=False):
             "excluded generator fixture initial RNG state differs from its entropy",
         )
     else:
-        ensure(source["entropy"] == [20261105, 903, *suffix], "source seed entropy")
+        historical_fixture = (context.allow_fixture and source["state_origin"] == "contract-fixture"
+                              and source["entropy"] == [20261105, 903, *suffix])
+        ensure(historical_fixture or source["entropy"] == [*SOURCE_ENTROPY_PREFIX, *suffix], "source seed entropy")
     ensure(
         source["rng_state_sha256"] == digest(canonical_bytes(source["rng_state"]))
         and source["rng_state"]["state"]["inc"] % 2 == 1,
@@ -1441,6 +1444,8 @@ def _protocol(payload, context, document):
         digest(canonical_bytes(payload)) == context.protocol_sha256, "protocol payload registration mismatch"
     )
     ensure(payload["registration_sha256"] == context.registration_sha256, "protocol review receipt mismatch")
+    expected_prefix = [20261105, 903] if context.allow_fixture else list(SOURCE_ENTROPY_PREFIX)
+    ensure(payload["source_entropy_prefix"] == expected_prefix, "protocol source entropy prefix")
     ensure(
         payload["generator_sha256"] == context.generator_sha256
         and payload["dependency_lock_sha256"] == context.dependency_lock_sha256,
@@ -1554,6 +1559,8 @@ def _dataset_sources(payload, context, read_source):
 
 
 def _split(payload, context, document, stack):
+    expected_prefix = [20261105, 903] if context.allow_fixture else list(SOURCE_ENTROPY_PREFIX)
+    ensure(payload["entropy_prefix"] == expected_prefix, "split source entropy prefix")
     dataset = dependency(payload["dataset"], context, stack)
     grouped = {}
     frame_hashes: dict[str, list[str]] = {}

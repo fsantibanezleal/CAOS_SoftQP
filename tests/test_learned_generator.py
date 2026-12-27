@@ -17,6 +17,35 @@ from pipeline.learned_comparison import stream_inputs as stream
 from test_learned_contracts import PROVIDER
 
 
+@pytest.mark.parametrize(("filename", "field"), [
+    ("softqp-learning-protocol.schema.json", "source_entropy_prefix"),
+    ("softqp-learning-split.schema.json", "entropy_prefix"),
+])
+def test_registration_prefix_schema_preserves_history_and_allows_only_registered_versions(filename, field):
+    import json
+    from jsonschema import Draft202012Validator
+
+    schema = json.loads((Path(__file__).resolve().parents[1] / "docs/contracts/schemas" / filename).read_bytes())
+
+    def fields(value):
+        if isinstance(value, dict):
+            if field in value:
+                yield value[field]
+            for child in value.values():
+                yield from fields(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from fields(child)
+
+    definitions = list(fields(schema))
+    assert len(definitions) == 2
+    for definition in definitions:
+        validator = Draft202012Validator(definition)
+        assert validator.is_valid([20261105, 903])
+        assert validator.is_valid(list(c.SOURCE_ENTROPY_PREFIX))
+        assert not validator.is_valid([20261105, 905])
+
+
 @pytest.fixture(scope="module")
 def authority():
     return c.Authority.load(Path(__file__).parent / "fixtures/learned-contracts/accepted-design")
@@ -57,7 +86,7 @@ def test_plan_counts_shape_coverage_and_disjoint_seed_slots(authority, monkeypat
     assert len({row["head_id"] for row in authority.matrix["rows"]}) == 14
     assert sum(row["frames"] * 56 for row in authority.matrix["rows"]
                if row["methods"]["learned_daqp"]["eligible"]) == 14_504
-    assert slots[0].entropy(0) == [20261105, 903, 1, 0, 0, 0, 0]
+    assert slots[0].entropy(0) == [20261105, 904, 1, 0, 0, 0, 0]
     assert slots[0].entropy(0, fixture=True) == [20261122, 800003, 1, 0, 0, 0, 0]
     for arguments in (("N00", 0, "train", 0), ("N01", True, "train", 0), ("N12", 0, "test", 8)):
         with pytest.raises(ValueError, match="unknown R4"):

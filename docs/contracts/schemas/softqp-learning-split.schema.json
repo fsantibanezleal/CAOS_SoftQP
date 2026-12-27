@@ -104,10 +104,7 @@
                 "type": "string"
               },
               "entropy_prefix": {
-                "const": [
-                  20261105,
-                  903
-                ]
+                "enum": [[20261105, 903], [20261105, 904]]
               },
               "fit_source_ids": {
                 "items": {
@@ -263,10 +260,7 @@
               "type": "string"
             },
             "entropy_prefix": {
-              "const": [
-                20261105,
-                903
-              ]
+              "enum": [[20261105, 903], [20261105, 904]]
             },
             "fit_source_ids": {
               "items": {

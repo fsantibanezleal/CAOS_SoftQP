@@ -403,6 +403,23 @@ def generation_supervisor_bytes(root, policy, stamp, *, imports_verified=False):
     return total
 
 
+class GenerationSupervisorAudit:
+    """Audit on transitions and periodically while a supervised stage runs."""
+
+    def __init__(self, root, policy, stamp):
+        self.root, self.policy, self.stamp = root, policy, stamp
+        self.last = None
+
+    def check(self, *, imports_verified=False, force=False):
+        if self.policy is None:
+            return
+        now = time.monotonic()
+        if force or self.last is None or now - self.last >= 10:
+            generation_supervisor_bytes(self.root, self.policy, self.stamp,
+                                        imports_verified=imports_verified)
+            self.last = time.monotonic()
+
+
 def generation_worker_scratch(root):
     """Use the owned root without tempfile's writable-directory probe or a cache subdirectory."""
     require(root.is_dir() and root.resolve(strict=True).parts == root.parts,
@@ -1637,6 +1654,7 @@ def supervise(args):
             phases = ("scan", "imports", "reference", "cold", "gradient", "reader", "final") if launch is None else (
                 "scan", "imports", "candidate-recovery" if recovery else "heldout-inputs" if heldout_limit else "native" if native_limit is not None
                 else "learn" if args.learning else "generate", "final")
+            supervisor_audit = GenerationSupervisorAudit(args.run, generation_policy, stamp)
             for stage in phases:
                 limit = (recovery["max_wall_seconds"] + 10 if stage == "candidate-recovery"
                          else heldout_limit if stage == "heldout-inputs" else native_limit if stage == "native"
@@ -1665,8 +1683,7 @@ def supervise(args):
                 while True:
                     require(generation_logs is None or not generation_logs[0].is_set(),
                             "generation diagnostic byte limit exceeded")
-                    generation_supervisor_bytes(args.run, generation_policy, stamp,
-                                                imports_verified="imports" in result["stages"])
+                    supervisor_audit.check(imports_verified="imports" in result["stages"])
                     members = sample_stage()
                     elapsed = time.monotonic() - phase_start
                     if recovery:
@@ -1688,6 +1705,7 @@ def supervise(args):
                             marker = read_marker(ready, tick=sample_stage)
                             require(marker["ordinal"] == slot and marker["pid"] in result["owned_pids"] and
                                     marker["request_sha256"] == expected_request, "unexpected active slot marker")
+                            supervisor_audit.check(imports_verified=True, force=True)
                             slot_started = time.monotonic()
                             write_marker(args.run, name + "-ack.json",
                                          {"ordinal": slot, "request_sha256": expected_request,
@@ -1700,9 +1718,13 @@ def supervise(args):
                                         ended["request_sha256"] == expected_request and
                                         0 <= ended["worker_seconds"] < LIMITS["generate"],
                                         "source slot terminal marker differs")
+                                supervisor_audit.check(imports_verified=True, force=True)
+                                require(time.monotonic() - slot_started < LIMITS["generate"],
+                                        "source slot deadline exceeded")
                                 slot += 1
                                 slot_started = None
                     if path.is_file() and slot == finish:
+                        supervisor_audit.check(imports_verified="imports" in result["stages"], force=True)
                         if watchdog is not None and stage == "heldout-inputs":
                             watchdog.require_complete()
                         entry = json.loads(read_published_phase(path, phase_start + limit, tick=sample_stage))

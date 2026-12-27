@@ -20,7 +20,11 @@ from . import contracts as c
 
 _OPERATIONS = frozenset({"generate-source", "native-label", "train-model", "calibrate-model", "evaluate-heldout"})
 _EVIDENCE = frozenset({"runtime", "seed_inventory", "semantic_matrix", "compatibility", "math_gates"})
-_REQUIRED_FILES = frozenset(
+_REQUIRED_FILES = frozenset({
+    "docs/design/features/method-extension/registration-amendment-904.md",
+    "docs/contracts/schemas/softqp-learning-protocol.schema.json",
+    "docs/contracts/schemas/softqp-learning-split.schema.json",
+}) | frozenset(
     "data-pipeline/pipeline/learned_comparison/" + name
     for name in ("authority.py", "contracts.py", "generator.py", "stream_inputs.py")
 )
@@ -477,7 +481,7 @@ def _verify(trust, context, protocol_ref, generator_scope=None, *, held_recovery
              and (protocol.document["purpose"] == "contract-fixture") == trust.fixture_only
              and payload["split_units"] == context.authority.matrix["split_units"]
              and payload["network_seeds"] == list(c.SEEDS)
-             and payload["source_entropy_prefix"] == [20261105, 903]
+             and payload["source_entropy_prefix"] == list(c.SOURCE_ENTROPY_PREFIX)
              and _digest({k: v for k, v in payload.items() if k != "registration_sha256"})
              == subject["protocol_core_sha256"], "I1 registered protocol or registration back-reference differs")
     return frozenset(operations), lock, runtime, (index["registration"], index["review"], *refs.values())

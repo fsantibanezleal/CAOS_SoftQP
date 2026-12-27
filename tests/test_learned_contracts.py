@@ -208,6 +208,7 @@ def test_adversarial_problem_mutations(bundle, mutation):
     [
         "heldout-fit",
         "split-relabel",
+        "split-entropy",
         "parent-overlap",
         "reordered-feature",
         "normalizer-test",
@@ -220,13 +221,15 @@ def test_adversarial_problem_mutations(bundle, mutation):
 def test_adversarial_split_and_features_mutations(bundle, mutation):
     context, docs, _ = bundle
     doc = copy.deepcopy(
-        docs["split"] if mutation in ["heldout-fit", "split-relabel", "parent-overlap"] else docs["features"]
+        docs["split"] if mutation in ["heldout-fit", "split-relabel", "split-entropy", "parent-overlap"] else docs["features"]
     )
     p = doc["payload"]
     if mutation == "heldout-fit":
         p["fit_source_ids"].append("fixture-source-test")
     elif mutation == "split-relabel":
         p["assignments"][0]["split"] = "train"
+    elif mutation == "split-entropy":
+        p["entropy_prefix"] = [20261105, 904]
     elif mutation == "parent-overlap":
         p["assignments"][0]["parent_id"] = p["assignments"][1]["parent_id"]
     elif mutation == "reordered-feature":

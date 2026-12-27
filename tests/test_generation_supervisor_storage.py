@@ -88,6 +88,26 @@ def test_owned_slot_marker_permission_retry_expires_and_preserves_refusal(tmp_pa
     assert 2 <= clock.now < 2.02
 
 
+def test_generation_supervisor_audits_at_boundaries_and_bounded_intervals(tmp_path, monkeypatch):
+    audit_type = V["GenerationSupervisorAudit"]
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setitem(audit_type.check.__globals__, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    calls = []
+    monkeypatch.setitem(audit_type.check.__globals__, "generation_supervisor_bytes",
+                        lambda *args, **kwargs: calls.append((args, kwargs)))
+    audit = audit_type(tmp_path, {}, {})
+    audit.check(imports_verified=True)
+    clock.now = 9.99
+    audit.check(imports_verified=True)
+    assert len(calls) == 1
+    audit.check(imports_verified=True, force=True)
+    clock.now = 20
+    audit.check(imports_verified=True)
+    assert len(calls) == 3 and all(c[1]["imports_verified"] for c in calls)
+    audit_type(tmp_path, None, {}).check(force=True)
+    assert len(calls) == 3
+
+
 def test_adversarial_supervisor_scope_binds_actual_profile_before_traversing_accounting(tmp_path):
     run, source, profile, runtime, base, tools, authority, design, engine = (
         tmp_path / name for name in ("run", "source", "profile", "runtime", "base", "tools", "authority", "design", "engine")
