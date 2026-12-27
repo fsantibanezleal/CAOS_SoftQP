@@ -28,6 +28,17 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+
+def worker_arguments(arguments):
+    forwarded = []
+    iterator = iter(arguments)
+    for item in iterator:
+        if item in ("--expected-supervisor-source-sha256", "--expected-supervisor-commit"):
+            next(iterator)
+        else:
+            forwarded.append(item)
+    return forwarded
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--campaign", action="store_true", required=True)
@@ -63,16 +74,8 @@ def main():
                  "bake", "expected_bake_sha256", "owning_job", "expected_learning_launch_sha256",
                  "expected_native_launch_sha256"):
         setattr(args, name, None)
-    # The historical worker accepts only its original CLI. Supervisor provenance
-    # flags must never be forwarded into that independently pinned worker.
-    forwarded = []
-    iterator = iter(sys.argv[1:])
-    for item in iterator:
-        if item in ("--expected-supervisor-source-sha256", "--expected-supervisor-commit"):
-            next(iterator)
-        else:
-            forwarded.append(item)
-    sys.argv[:] = [str(verifier), *forwarded]
+    # The historical worker accepts only its original CLI.
+    sys.argv[:] = [str(verifier), *worker_arguments(sys.argv[1:])]
     supervisor(args)
 
 

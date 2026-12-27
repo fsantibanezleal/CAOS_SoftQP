@@ -30,3 +30,12 @@ def test_persistent_or_unrelated_inventory_failure_is_closed():
         raise ValueError("cannot query owned process tree")
     with pytest.raises(ValueError, match="cannot query"):
         R(unrelated, None, clock=lambda: 0, sleep=lambda _: pytest.fail("unexpected retry"))
+
+
+def test_recovery_arguments_are_not_forwarded_to_historical_worker():
+    scope = runpy.run_path(str(Path(__file__).resolve().parents[1]
+                               / "environments/method-extension-scientific/supervisor_recovery.py"))
+    args = ["--campaign", "--expected-supervisor-commit", "commit", "--profile", "profile",
+            "--expected-supervisor-source-sha256", "digest", "--expected-profile-sha256", "profile-digest"]
+    assert scope["worker_arguments"](args) == [
+        "--campaign", "--profile", "profile", "--expected-profile-sha256", "profile-digest"]
