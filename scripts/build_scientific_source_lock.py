@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import subprocess
 import types
@@ -121,6 +121,9 @@ def _held_parent(parent):
 
 def write_lock(output, product, engine, lock):
     output = Path(output)
+    if (not output.name or ":" in output.name or output.name.endswith((".", " "))
+            or PureWindowsPath(output.name).is_reserved()):
+        raise ValueError("source-lock output requires a regular filename")
     if not output.is_absolute() or output.parent.resolve(strict=True).parts != output.parent.parts:
         raise ValueError("output must have an exact existing absolute parent")
     if any(output.is_relative_to(Path(root)) or Path(root).is_relative_to(output)

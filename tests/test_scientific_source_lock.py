@@ -130,3 +130,9 @@ def test_adversarial_different_committed_helper_cannot_choose_scope(product_repo
     git(product, "commit", "-qm", "Change excluded policy")
     with pytest.raises(ValueError, match="different committed source helper"):
         lock_tool.build_lock(product, git(product, "rev-parse", "HEAD"), engine_root, engine_head)
+
+
+@pytest.mark.parametrize("name", ["existing.json:stream", "NUL", "COM1.txt", "trailing.", "trailing "])
+def test_adversarial_nonregular_output_names_are_refused(tmp_path, name):
+    with pytest.raises(ValueError, match="regular filename"):
+        lock_tool.write_lock(tmp_path / name, tmp_path / "product", tmp_path / "engine", {})
