@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import time
 
 
@@ -62,6 +63,16 @@ def main():
                  "bake", "expected_bake_sha256", "owning_job", "expected_learning_launch_sha256",
                  "expected_native_launch_sha256"):
         setattr(args, name, None)
+    # The historical worker accepts only its original CLI. Supervisor provenance
+    # flags must never be forwarded into that independently pinned worker.
+    forwarded = []
+    iterator = iter(sys.argv[1:])
+    for item in iterator:
+        if item in ("--expected-supervisor-source-sha256", "--expected-supervisor-commit"):
+            next(iterator)
+        else:
+            forwarded.append(item)
+    sys.argv[:] = [str(verifier), *forwarded]
     supervisor(args)
 
 
