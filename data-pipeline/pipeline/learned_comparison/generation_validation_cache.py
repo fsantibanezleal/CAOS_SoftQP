@@ -9,6 +9,7 @@ import threading
 
 _ACTIVE = ContextVar("generation_pure_cache", default=None)
 _SEGMENT = ContextVar("generation_pure_segment", default=None)
+_STREAM_CURVATURE = ContextVar("generation_stream_curvature", default=None)
 MISSING = object()
 MAX_NODES = 8192
 MAX_DEPTH = 64
@@ -145,6 +146,16 @@ class GenerationValidationCache:
             self.entry_bytes = 0
             self._account()
 
+    def clear_segment(self):
+        """Retain guarded pure schema and exact-curvature proofs across segments."""
+        with self.lock:
+            self.entries = OrderedDict(
+                (key, entry) for key, entry in self.entries.items()
+                if type(key) is tuple and key and key[0] in ("stream-schema", "stream-curvature")
+            )
+            self.entry_bytes = sum(entry[1] for entry in self.entries.values())
+            self._account()
+
     def close(self):
         self.closed = True
         self.segment = None
@@ -212,19 +223,38 @@ def generation_scope(owner):
 
 
 @contextmanager
+def stream_curvature_scope():
+    """Limit cross-segment exact LDL reuse to the current stream graph call."""
+    current = usable()
+    if current is None:
+        yield
+        return
+    token = _STREAM_CURVATURE.set((current, current.segment))
+    try:
+        yield
+    finally:
+        _STREAM_CURVATURE.reset(token)
+
+
+def stream_curvature_active(current):
+    scope = _STREAM_CURVATURE.get()
+    return scope is not None and scope[0] is current and scope[1] is current.segment
+
+
+@contextmanager
 def admission_segment(session):
     current = active()
     if current is None:
         yield
         return
-    current.clear()
+    current.clear_segment()
     current.segment = session
     token = _SEGMENT.set(session)
     try:
         yield
     finally:
         current.segment = None
-        current.clear()
+        current.clear_segment()
         _SEGMENT.reset(token)
 
 

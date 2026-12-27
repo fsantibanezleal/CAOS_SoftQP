@@ -210,7 +210,11 @@ def _schema(document, context):
     c.ensure(kind in KINDS, "unknown stream contract kind")
     path = c.SCHEMAS / ("softqp-" + kind + ".schema.json")
     try:
-        c._validator(c._snapshot_bytes(path, context, schema=True)).validate(document)
+        validator = c._validator(c._snapshot_bytes(path, context, schema=True))
+        if isinstance(validator, c._GenerationValidator):
+            validator.validate_stream(document)
+        else:
+            validator.validate(document)
     except (ValueError, TypeError, OSError, SchemaError, ValidationError) as error:
         raise c.ContractError("invalid stream schema") from error
 
@@ -747,6 +751,15 @@ def _expect_descriptor(context, document):
 
 
 def _graph_for_document(document, context, *, expected_population_sha256=None, train=None, validation=None):
+    from . import generation_validation_cache as cache
+
+    with cache.stream_curvature_scope():
+        return _graph_for_document_checked(
+            document, context, expected_population_sha256=expected_population_sha256, train=train, validation=validation
+        )
+
+
+def _graph_for_document_checked(document, context, *, expected_population_sha256=None, train=None, validation=None):
     _document(document, context)
     ref = document["protocol_ref"]
     kind = document["kind"]

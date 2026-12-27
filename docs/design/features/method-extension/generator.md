@@ -64,6 +64,12 @@ The thermal equation pattern comes from the authored [MIT-licensed product sourc
 
 The source and contract checks use the pinned product Python environment and its existing NumPy/SciPy. Fixture elapsed time and file sizes are engineering observations. The 8-GiB data/checkpoint and RSS limits, 600-second scientific preflight, external output admission and no-redraw policy remain gates for registered execution.
 
+## Bounded stream validation reuse
+
+Fresh stream admissions continue to read and verify physical bytes, the current schema and all contextual and source relationships. Within one live generation scope, successful schema validation can be reused for identical canonical document and schema bytes. Eligibility checks the active validator, compiled keywords, format callbacks and type bindings. Unsupported or changed validators use the original validation path.
+
+Exact LDL results may be reused only inside a stream graph check, after fresh shape, symmetry and lossless rational conversion. The key contains the complete exact rational matrix. The pivot formatter, integer formatter, assertion function and rational type bindings must still match. Ordinary admission caches remain segment-local. Both stream proof types share the existing 16 MiB bounded generation cache and expire with the generation scope. Failed checks never enter the cache. This changes no scientific thresholds or physical custody requirements. Representative capacity and full source qualification remain separate gates.
+
 ## Independent scientific source authority
 
 The operator independently provisions the approval directory, expected index digest and reviewer identity via the governed approval channel. The approval directory is physically separate from the submitted run root. `ApprovalTrust` represents these trusted operator inputs. The artifact producer cannot authenticate a review by declaring a reviewer or inventing an expected digest in the submitted run. The loader checks actual canonical index, registration, review and engineering evidence files against the independent pins.

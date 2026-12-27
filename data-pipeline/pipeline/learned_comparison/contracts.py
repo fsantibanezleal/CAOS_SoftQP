@@ -526,6 +526,11 @@ def _validator_original(raw: bytes):
 # Contents matter: FormatChecker is mutable even when its object identity is fixed.
 _FORMAT_BASELINE = dict(_formats.checkers)
 _VALIDATOR_CLASS = StrictValidator
+_LOSSLESS_BASELINE = lossless_float64_number
+_VALIDATOR_METHODS_BASELINE = tuple(getattr(StrictValidator, name) for name in (
+    "validate", "iter_errors", "descend", "evolve", "is_valid"
+))
+_FORMAT_CHECK_BASELINE = (FormatChecker.check, FormatChecker.conforms)
 _VALIDATORS_BASELINE = dict(StrictValidator.VALIDATORS)
 _TYPE_CHECKER_BASELINE = StrictValidator.TYPE_CHECKER
 _TYPE_BINDINGS_BASELINE = dict(StrictValidator.TYPE_CHECKER._type_checkers)
@@ -535,7 +540,13 @@ def _schema_cache_key(base, raw, document):
     current = _pure_cache.usable()
     if (current is None or type(raw) is not bytes or len(raw) > current.max_entry_bytes
             or type(document) is not dict or not _pure_cache.native_tree(document)
-            or StrictValidator is not _VALIDATOR_CLASS
+            or StrictValidator is not _VALIDATOR_CLASS or type(base) is not _VALIDATOR_CLASS
+            or lossless_float64_number is not _LOSSLESS_BASELINE
+            or tuple(getattr(StrictValidator, name) for name in (
+                "validate", "iter_errors", "descend", "evolve", "is_valid"
+            )) != _VALIDATOR_METHODS_BASELINE
+            or (FormatChecker.check, FormatChecker.conforms) != _FORMAT_CHECK_BASELINE
+            or type(_formats) is not FormatChecker or "check" in vars(_formats) or "conforms" in vars(_formats)
             or base.format_checker is not _formats or _formats.checkers != _FORMAT_BASELINE
             or StrictValidator.VALIDATORS != _VALIDATORS_BASELINE
             or StrictValidator.TYPE_CHECKER is not _TYPE_CHECKER_BASELINE
@@ -545,6 +556,13 @@ def _schema_cache_key(base, raw, document):
         schema = strict_loads(raw)
         reference = StrictValidator(schema, format_checker=_formats)
         if (base._registry is not reference._registry or base._resolver != reference._resolver
+                or type(base._validators) is not list
+                or len(base._validators) != len(reference._validators)
+                or any(type(actual) is not tuple or len(actual) != 3
+                       or actual[0] is not expected[0] or type(actual[1]) is not str
+                       or actual[1] != expected[1] or not _pure_cache.native_tree(actual[2])
+                       or canonical_bytes(actual[2]) != canonical_bytes(expected[2])
+                       for actual, expected in zip(base._validators, reference._validators))
                 or not _pure_cache.schema_eligible(schema)
                 or not _pure_cache.native_tree(base.schema)
                 or canonical_bytes(base.schema) != canonical_bytes(schema)):
@@ -578,6 +596,19 @@ class _GenerationValidator:
             current.put(key, True)
             return None
         return self.base.validate(document)
+
+    def validate_stream(self, document):
+        """Reuse a successful schema proof across fresh stream admissions."""
+        key = _schema_cache_key(self.base, self.raw, document)
+        current = _pure_cache.usable()
+        if key is None or current is None:
+            return self.base.validate(document)
+        key = ("stream-schema", key[1], key[2])
+        if current.get(key) is not _pure_cache.MISSING:
+            return None
+        self.base.validate(strict_loads(key[2]))
+        current.put(key, True)
+        return None
 
     def iter_errors(self, document, *args, **kwargs):
         # Resolve lifetime at ITERATION, not at generator creation. Never retain a
@@ -1021,8 +1052,12 @@ def exact_curvature(P: list[list[float]]) -> tuple[int, list[str]]:
     # Original shape/symmetry and EVERY lossless rational scalar are admitted
     # before lookup. Exotic direct carriers always keep original computation.
     current = _pure_cache.usable()
-    cacheable = n <= 64 and n * n <= _pure_cache.MAX_NODES and type(P) is list and all(type(row) is list and all(type(v) in (int, float) for v in row) for row in P)
-    key = ("curvature", tuple(tuple(row) for row in a)) if current is not None and cacheable else None
+    cacheable = (n <= 64 and n * n <= _pure_cache.MAX_NODES and type(P) is list
+                 and (ensure, _exact_pivot_text, _exact_decimal, Q, Fraction) == _CURVATURE_BINDINGS
+                 and all(type(row) is list and all(type(v) in (int, float) for v in row) for row in P)
+                 and all(type(v) is Fraction for row in a for v in row))
+    kind = "stream-curvature" if current is not None and _pure_cache.stream_curvature_active(current) else "curvature"
+    key = (kind, tuple(tuple(row) for row in a)) if current is not None and cacheable else None
     if key is not None:
         found = current.get(key)
         if found is not _pure_cache.MISSING:
@@ -1046,6 +1081,11 @@ def exact_curvature(P: list[list[float]]) -> tuple[int, list[str]]:
     if key is not None:
         current.put(key, (rank, tuple(pivots)))
     return rank, pivots
+
+
+# Rational conversion is performed on every call before lookup. These remaining
+# dependencies determine the exact LDL proof and its serialized pivot values.
+_CURVATURE_BINDINGS = (ensure, _exact_pivot_text, _exact_decimal, Q, Fraction)
 
 
 def canonical_transform(original: dict[str, Any]) -> dict[str, Any]:
