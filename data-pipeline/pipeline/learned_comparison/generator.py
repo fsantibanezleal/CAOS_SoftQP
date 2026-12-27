@@ -1203,7 +1203,7 @@ def _campaign_result(context, entry, source, frames, problem_hashes, source_reco
     }
 
 
-def _check_campaign_result(context, protocol_ref, slot, entry, result):
+def _campaign_result_refs(context, slot, entry, result):
     keys = {"slot", "request_sha256", "policy_sha256", "protocol_sha256", "registration_sha256",
             "generator_sha256", "source", "frames", "problem_hashes", "source_records"}
     _shape(result, keys, "invalid campaign source receipt")
@@ -1222,6 +1222,11 @@ def _check_campaign_result(context, protocol_ref, slot, entry, result):
         _shape(ref, {"kind", "artifact_id", "path", "sha256"}, "invalid campaign file reference")
         c.ensure((ref["kind"], ref["artifact_id"], ref["path"]) ==
                  (kind, artifact_id, f"{slot.source_id}/{artifact_id}.json"), "campaign artifact path owner differs")
+    return refs
+
+
+def _check_campaign_result(context, protocol_ref, slot, entry, result):
+    refs = _campaign_result_refs(context, slot, entry, result)
     admitted = replace(
         context, catalog={protocol_ref["artifact_id"]: protocol_ref, **{r["artifact_id"]: r for r in refs}},
         problem_hashes=result["problem_hashes"], source_records=result["source_records"],
@@ -1258,8 +1263,17 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
     return result
 
 
-def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result):
-    refs = _check_campaign_result(_stage_context(context, stage, protocol_ref), protocol_ref, slot, entry, result)
+def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result, *, fresh_stage=False):
+    budget = storage.active()
+    if fresh_stage and type(budget) is GenerationBudget3:
+        # This branch is reachable only after this invocation's _stage checked
+        # the full graph and durably rewrote its exact bytes. Rehash the protocol
+        # and every staged file below before copying; recovery always revalidates.
+        budget._require_live()
+        i1._read(stage, protocol_ref["path"], protocol_ref["sha256"])
+        refs = _campaign_result_refs(context, slot, entry, result)
+    else:
+        refs = _check_campaign_result(_stage_context(context, stage, protocol_ref), protocol_ref, slot, entry, result)
     marker = attempt / "publish.json"
     target_dir = context.root / slot.source_id
     mark = c.canonical_bytes({"result_sha256": _digest(result)})
@@ -1390,6 +1404,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             if not journal.exists():
                 _durable_directory(journal)
                 _durable_write(journal / "plan.json", journal_identity)
+            fresh_stage = False
             if attempt.exists():
                 c.ensure(in_flight is not None and _campaign_file(attempt / "intent.json") == intent
                          and in_flight["intent_sha256"] == c.digest(intent),
@@ -1418,6 +1433,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 if invocation is not None:
                     _arm_invocation(invocation,attempt/"intent.json",intent,raw)
                 result = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit)
+                fresh_stage = True
                 ready_raw = c.canonical_bytes(result)
                 _storage_check("pre-ready-publication")
                 _durable_write(ready, ready_raw)
@@ -1428,9 +1444,14 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             check_time()
             check_active()
             _storage_check("pre-publication")
-            _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result)
+            c.ensure(in_flight is not None and in_flight["ready_sha256"] == _digest(result),
+                     "publication lacks the exact anchored ready result")
+            _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result,
+                                   fresh_stage=fresh_stage)
             check_time()
             check_active()
+            c.ensure(in_flight["ready_sha256"] == _digest(result),
+                     "verified campaign result changed during publication")
             completion = c.canonical_bytes({
                 "schema": _CAMPAIGN_ROW, "plan_sha256": plan_sha256,
                 "ordinal": ordinal, "predecessor": predecessor, "result": result,
@@ -1440,15 +1461,31 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             else:
                 _durable_write(row_path, completion)
             completion_previous = predecessor
-            predecessor = _read_committed_row(
-                context, protocol_ref, journal, plan_sha256, predecessor, ordinal, slot, entry,
-            )
+            if fresh_stage and type(storage.active()) is GenerationBudget3:
+                # Publication already verified the complete target graph under
+                # live custody. Bind the persisted row to those exact results;
+                # recovery still verifies the entire graph independently.
+                stored_completion = _campaign_file(row_path)
+                c.ensure(stored_completion == completion, "committed campaign row differs from verified result")
+                predecessor = c.digest(stored_completion)
+            else:
+                predecessor = _read_committed_row(
+                    context, protocol_ref, journal, plan_sha256, predecessor, ordinal, slot, entry,
+                )
             check_time()
             check_active()
             _storage_check("pre-completed-frontier")
             advance(ordinal + 1, predecessor, None)
             in_flight = None
-            _read_committed_row(context, protocol_ref, journal, plan_sha256, completion_previous, ordinal, slot, entry)
+            budget = storage.active()
+            if fresh_stage and type(budget) is GenerationBudget3:
+                # The full target graph was admitted above and held through the
+                # frontier census. Reopen the exact journal row before cleanup.
+                budget._require_live()
+                c.ensure(c.digest(_campaign_file(row_path)) == predecessor,
+                         "committed campaign row changed before cleanup")
+            else:
+                _read_committed_row(context, protocol_ref, journal, plan_sha256, completion_previous, ordinal, slot, entry)
             _release_committed_stage(stage, protocol_ref, result)
             _storage_check("post-cleanup")
     check_time()

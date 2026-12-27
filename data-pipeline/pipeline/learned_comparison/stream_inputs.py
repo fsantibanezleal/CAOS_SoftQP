@@ -753,7 +753,7 @@ def _expect_descriptor(context, document):
 def _graph_for_document(document, context, *, expected_population_sha256=None, train=None, validation=None):
     from . import generation_validation_cache as cache
 
-    with cache.stream_curvature_scope():
+    with cache.stream_graph_scope():
         return _graph_for_document_checked(
             document, context, expected_population_sha256=expected_population_sha256, train=train, validation=validation
         )

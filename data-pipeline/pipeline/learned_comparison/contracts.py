@@ -1056,7 +1056,7 @@ def exact_curvature(P: list[list[float]]) -> tuple[int, list[str]]:
                  and (ensure, _exact_pivot_text, _exact_decimal, Q, Fraction) == _CURVATURE_BINDINGS
                  and all(type(row) is list and all(type(v) in (int, float) for v in row) for row in P)
                  and all(type(v) is Fraction for row in a for v in row))
-    kind = "stream-curvature" if current is not None and _pure_cache.stream_curvature_active(current) else "curvature"
+    kind = "stream-curvature" if current is not None and _pure_cache.stream_graph_active(current) else "curvature"
     key = (kind, tuple(tuple(row) for row in a)) if current is not None and cacheable else None
     if key is not None:
         found = current.get(key)
@@ -1088,7 +1088,7 @@ def exact_curvature(P: list[list[float]]) -> tuple[int, list[str]]:
 _CURVATURE_BINDINGS = (ensure, _exact_pivot_text, _exact_decimal, Q, Fraction)
 
 
-def canonical_transform(original: dict[str, Any]) -> dict[str, Any]:
+def _canonical_transform_uncached(original: dict[str, Any]) -> dict[str, Any]:
     """Algebraic map validator's reference, never a solver or data generator."""
     n, m = original["n"], original["m"]
     P, A, p = dense(original["P"]), dense(original["A"]), original["penalty"]
@@ -1206,6 +1206,35 @@ def canonical_transform(original: dict[str, Any]) -> dict[str, Any]:
         "row_order": row_names,
     }
     finite_tree(result)
+    return result
+
+
+_TRANSFORM_IMPL = _canonical_transform_uncached
+_TRANSFORM_BINDINGS = (dense, csc, finite_tree, ensure, canonical_bytes, strict_loads, math.isfinite, math.copysign)
+
+
+def canonical_transform(original: dict[str, Any]) -> dict[str, Any]:
+    """Reuse detached pure transforms only within the admitted stream graph."""
+    current = _pure_cache.usable()
+    bindings = (dense, csc, finite_tree, ensure, canonical_bytes, strict_loads, math.isfinite, math.copysign)
+    if (current is None or not _pure_cache.stream_graph_active(current)
+            or _canonical_transform_uncached is not _TRANSFORM_IMPL or bindings != _TRANSFORM_BINDINGS
+            or not _pure_cache.native_tree(original)):
+        return _canonical_transform_uncached(original)
+    try:
+        raw = canonical_bytes(original)
+    except (ContractError, ValueError, TypeError, OverflowError, RecursionError):
+        return _canonical_transform_uncached(original)
+    if len(raw) > current.max_entry_bytes:
+        return _canonical_transform_uncached(original)
+    key = ("stream-transform", raw)
+    found = current.get(key)
+    if found is not _pure_cache.MISSING:
+        return strict_loads(found)
+    result = _canonical_transform_uncached(strict_loads(raw))
+    # Preserve the producer's dictionary insertion order in detached results.
+    encoded = (json.dumps(result, ensure_ascii=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    current.put(key, encoded)
     return result
 
 
@@ -1579,7 +1608,7 @@ def mlp_coordinates(transform):
     return names, values
 
 
-def graph_coordinates(transform):
+def _graph_coordinates_uncached(transform):
     P, A = dense(transform["P"]), dense(transform["A"])
     n, m = transform["n"], transform["m"]
     nodes = [[q, 0, 0, 0] for q in transform["q"]]
@@ -1625,6 +1654,38 @@ def graph_coordinates(transform):
         G,
         nodes,
     )
+
+
+_GRAPH_IMPL = _graph_coordinates_uncached
+_GRAPH_BINDINGS = (dense, ensure, finite_tree, canonical_bytes, strict_loads, math.sqrt)
+
+
+def graph_coordinates(transform):
+    """Reuse detached graph coordinates inside a live stream graph check."""
+    current = _pure_cache.usable()
+    bindings = (dense, ensure, finite_tree, canonical_bytes, strict_loads, math.sqrt)
+    if (current is None or not _pure_cache.stream_graph_active(current)
+            or _graph_coordinates_uncached is not _GRAPH_IMPL or bindings != _GRAPH_BINDINGS
+            or not _pure_cache.native_tree(transform)):
+        return _graph_coordinates_uncached(transform)
+    try:
+        raw = canonical_bytes(transform)
+    except (ContractError, ValueError, TypeError, OverflowError, RecursionError):
+        return _graph_coordinates_uncached(transform)
+    if len(raw) > current.max_entry_bytes:
+        return _graph_coordinates_uncached(transform)
+    key = ("stream-graph", raw)
+    found = current.get(key)
+    if found is not _pure_cache.MISSING:
+        return tuple(strict_loads(found)["result"])
+    result = _graph_coordinates_uncached(transform)
+    try:
+        finite_tree({"result": result})
+        encoded = (json.dumps({"result": result}, ensure_ascii=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    except (ContractError, ValueError, TypeError, OverflowError, RecursionError):
+        return result
+    current.put(key, encoded)
+    return result
 
 
 def fitted_normalizer(head_id, split, context, stack, *, split_ref=None):

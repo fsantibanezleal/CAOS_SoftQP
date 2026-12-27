@@ -363,3 +363,79 @@ def test_excluded_32_frame_campaign_uses_real_policy3_custody(tmp_path):
     assert budget.opened_count == budget.closed_count
     assert not (fixture.root / '.generation/attempt-00000/artifacts').exists()
     assert (fixture.root / '.generation/00000.json').is_file()
+
+
+def test_fresh_policy3_publication_rehashes_stage_protocol(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    publish = g._publish_campaign_unit
+    original_read = g.i1._read
+    observed = []
+
+    def refuse_stage_protocol(root, path, expected):
+        if root.name == "artifacts" and path == fixture.context.catalog[
+            next(iter(fixture.context.catalog))
+        ]["path"]:
+            observed.append(path)
+            raise c.ContractError("changed staged protocol")
+        return original_read(root, path, expected)
+
+    def guarded(*args, **kwargs):
+        assert kwargs["fresh_stage"] is True
+        with monkeypatch.context() as patch:
+            patch.setattr(g.i1, "_read", refuse_stage_protocol)
+            return publish(*args, **kwargs)
+
+    monkeypatch.setattr(g, "_publish_campaign_unit", guarded)
+    with pytest.raises(c.ContractError, match="changed staged protocol"):
+        fixture.run()
+    assert observed
+    assert not (fixture.root / "fixture-N01-r0-train-u00").exists()
+
+
+def test_policy3_fresh_publish_retains_full_target_and_resume_checks(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    original = g._check_campaign_result
+    calls = []
+
+    def observe(context, *args, **kwargs):
+        calls.append(context.root)
+        return original(context, *args, **kwargs)
+
+    monkeypatch.setattr(g, "_check_campaign_result", observe)
+    result = fixture.run()
+    assert result["complete"]
+    assert fixture.root in calls
+    assert any(path.name == "artifacts" and path != fixture.root for path in calls)
+    count = len(calls)
+    assert fixture.run() == result
+    assert len(calls) > count and calls[-1] == fixture.root
+
+
+def test_fresh_policy3_refuses_changed_completion_before_frontier(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    original = g._campaign_file
+
+    def changed_completion(path):
+        raw = original(path)
+        if path.name == "00000.json":
+            return raw + b" "
+        return raw
+
+    monkeypatch.setattr(g, "_campaign_file", changed_completion)
+    with pytest.raises(c.ContractError, match="committed campaign row differs"):
+        fixture.run()
+    assert (fixture.root / ".generation/attempt-00000/artifacts").is_dir()
+
+
+def test_fresh_policy3_refuses_result_mutated_after_publication(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    publish = g._publish_campaign_unit
+
+    def changed_result(*args, **kwargs):
+        publish(*args, **kwargs)
+        args[6]["source"]["sha256"] = "0" * 64
+
+    monkeypatch.setattr(g, "_publish_campaign_unit", changed_result)
+    with pytest.raises(c.ContractError, match="result changed during publication"):
+        fixture.run()
+    assert not (fixture.root / ".generation/00000.json").exists()

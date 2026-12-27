@@ -9,7 +9,7 @@ import threading
 
 _ACTIVE = ContextVar("generation_pure_cache", default=None)
 _SEGMENT = ContextVar("generation_pure_segment", default=None)
-_STREAM_CURVATURE = ContextVar("generation_stream_curvature", default=None)
+_STREAM_GRAPH = ContextVar("generation_stream_curvature", default=None)
 MISSING = object()
 MAX_NODES = 8192
 MAX_DEPTH = 64
@@ -151,7 +151,7 @@ class GenerationValidationCache:
         with self.lock:
             self.entries = OrderedDict(
                 (key, entry) for key, entry in self.entries.items()
-                if type(key) is tuple and key and key[0] in ("stream-schema", "stream-curvature")
+                if type(key) is tuple and key and key[0] in ("stream-schema", "stream-curvature", "stream-transform", "stream-graph")
             )
             self.entry_bytes = sum(entry[1] for entry in self.entries.values())
             self._account()
@@ -223,21 +223,21 @@ def generation_scope(owner):
 
 
 @contextmanager
-def stream_curvature_scope():
-    """Limit cross-segment exact LDL reuse to the current stream graph call."""
+def stream_graph_scope():
+    """Limit cross-segment pure reuse to the current stream graph call."""
     current = usable()
     if current is None:
         yield
         return
-    token = _STREAM_CURVATURE.set((current, current.segment))
+    token = _STREAM_GRAPH.set((current, current.segment))
     try:
         yield
     finally:
-        _STREAM_CURVATURE.reset(token)
+        _STREAM_GRAPH.reset(token)
 
 
-def stream_curvature_active(current):
-    scope = _STREAM_CURVATURE.get()
+def stream_graph_active(current):
+    scope = _STREAM_GRAPH.get()
     return scope is not None and scope[0] is current and scope[1] is current.segment
 
 

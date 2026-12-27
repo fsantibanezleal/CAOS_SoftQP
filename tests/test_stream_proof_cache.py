@@ -92,17 +92,77 @@ def test_curvature_pivot_binding_is_rechecked_across_segments(tmp_path):
     original = c._exact_pivot_text
     try:
         with owned(tmp_path) as current:
-            with c._admission(None, fresh=True), cache.stream_curvature_scope():
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
                 assert c.exact_curvature([[2]]) == (1, ["2"])
             hits = current.stats["hit"]
-            with c._admission(None, fresh=True), cache.stream_curvature_scope():
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
                 assert c.exact_curvature([[2]]) == (1, ["2"])
             assert current.stats["hit"] > hits
             c._exact_pivot_text = lambda pivot: "changed"
-            with c._admission(None, fresh=True), cache.stream_curvature_scope():
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
                 assert c.exact_curvature([[2]]) == (1, ["changed"])
     finally:
         c._exact_pivot_text = original
+
+
+def test_stream_transform_proof_is_detached_and_binding_checked(tmp_path):
+    unit = g.generate_fixture_unit(g.SourceSlot("N01", 0, "train", 0))
+    original = unit.problem(0)["original"]
+    dense = c.dense
+    try:
+        with owned(tmp_path) as current:
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
+                expected = c.canonical_transform(original)
+            hits = current.stats["hit"]
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
+                actual = c.canonical_transform(original)
+                assert actual == expected
+                actual["q"][0] = 12345
+                assert c.canonical_transform(original) == expected
+            assert current.stats["hit"] > hits
+            def reject(value):
+                raise c.ContractError("changed dense dependency")
+            c.dense = reject
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
+                with pytest.raises(c.ContractError, match="changed dense dependency"):
+                    c.canonical_transform(original)
+    finally:
+        c.dense = dense
+
+
+def test_stream_graph_coordinates_are_detached_and_binding_checked(tmp_path):
+    unit = g.generate_fixture_unit(g.SourceSlot("N01", 0, "train", 0))
+    transform = unit.problem(0)["transform"]
+    original = c.dense
+    try:
+        with owned(tmp_path) as current:
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
+                expected = c.graph_coordinates(transform)
+            hits = current.stats["hit"]
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
+                actual = c.graph_coordinates(transform)
+                assert actual == expected
+                import json
+                assert json.dumps(actual) == json.dumps(expected)
+                actual[0]["node_kind"].clear()
+                assert c.graph_coordinates(transform) == expected
+            assert current.stats["hit"] > hits
+            def reject(value):
+                raise c.ContractError("changed graph dependency")
+            c.dense = reject
+            with c._admission(None, fresh=True), cache.stream_graph_scope():
+                with pytest.raises(c.ContractError, match="changed graph dependency"):
+                    c.graph_coordinates(transform)
+    finally:
+        c.dense = original
+
+
+def test_transform_malformed_unused_field_falls_back(tmp_path):
+    unit = g.generate_fixture_unit(g.SourceSlot("N01", 0, "train", 0))
+    original = unit.problem(0)["original"]
+    expected = c.canonical_transform(original)
+    with owned(tmp_path), c._admission(None, fresh=True), cache.stream_graph_scope():
+        assert c.canonical_transform({**original, "unused": float("nan")}) == expected
 
 
 def test_stream_source_proof_binds_exact_payload_and_context(tmp_path):
