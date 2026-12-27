@@ -52,3 +52,9 @@ changed, aliased or unpinned receipt inputs refuse admission.
 Committed mode reconstructs the complete fixed numerical and guard scope from actual Git blobs with replacement-object resolution disabled. It rejects changed, omitted, aliased or non-blob inputs and compares checkout bytes directly, including newline bytes. Unrelated work outside that fixed scope remains untouched. It retains a verified external snapshot and exact Git inventory, then publishes the profile directory only after the final HEAD and scope check. An interrupted pending directory remains diagnostic evidence and has no final-profile name.
 
 For committed profiles, pass the original admitted checkout as `--source` when running the verifier. The live verifier independently reconstructs the Git scope before imports; it does not accept a caller-supplied subset. Qualification and committed profiles can run the fixed excluded controls, which never issue I1. A committed profile alone grants no permission to draw sources, fit models or evaluate held-out data: genuine independently pinned operation-specific authority remains required.
+
+### Preparing the numerical source lock
+
+`python scripts/build_scientific_source_lock.py --product <absolute-checkout> --product-commit <full-sha> --engine <absolute-checkout> --engine-commit <full-sha> --output <new-absolute-file>`
+
+The tool inventories the complete committed numerical scope using the same Git-object admission as the runtime profile. It checks the current engine checker against its nominated Git object and refuses an existing output or a destination inside either checkout. The output SHA-256 identifies the canonical lock bytes. Store a reviewed lock in the separately governed evidence location. The tool does not issue I1, authenticate a reviewer, or authorize execution.
