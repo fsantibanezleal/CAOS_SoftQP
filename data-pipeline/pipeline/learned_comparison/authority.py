@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import metadata, util
 from hashlib import sha1, sha256
+from functools import lru_cache
+from importlib.machinery import PathFinder
 from pathlib import Path
 import platform
 import re
@@ -260,6 +262,28 @@ def _sources(lock, trust, *, verify_committed=False):
     c.ensure(path in files and c.digest(_MODULE_BYTES) == files[path], "loaded I1 verifier source differs")
 
 
+@lru_cache(maxsize=4)
+def _piqp_native_inventory(profile_root, manifest_sha256):
+    manifest = c.strict_loads(_read(profile_root, "custody.json", manifest_sha256))
+    c.ensure(type(manifest) is dict and type(manifest.get("runtime")) is dict
+             and type(manifest.get("module_owners")) is dict, "invalid PIQP custody inventory")
+    return tuple((name, tuple(row)) for name, row in manifest["runtime"].items()
+                 if name.startswith("Lib/site-packages/piqp/") and name.lower().endswith(".pyd")
+                 and manifest["module_owners"].get(name) == "piqp")
+
+
+def _verify_piqp_native(origin, prefix, profile_root, manifest_sha256):
+    prefix = prefix.resolve(strict=True)
+    actual = Path(origin)
+    c.ensure(actual.is_absolute() and actual.is_relative_to(prefix), "active PIQP native origin is outside runtime")
+    relative = actual.relative_to(prefix).as_posix()
+    inventory = dict(_piqp_native_inventory(profile_root, manifest_sha256))
+    c.ensure(relative in inventory, "active PIQP native origin is not pinned")
+    size, fingerprint = inventory[relative]
+    native = _read(prefix, relative, fingerprint)
+    c.ensure(len(native) == size, "active PIQP native size differs")
+
+
 def _runtime(runtime, trust, dependency_lock_sha256, *, full=False):
     _shape(runtime, {"schema", "decision", "dependency_lock_sha256", "python_version",
                      "python_sha256", "packages", "worker_count", "profile", "profile_sha256",
@@ -270,6 +294,13 @@ def _runtime(runtime, trust, dependency_lock_sha256, *, full=False):
     c.ensure(runtime["python_version"] == platform.python_version()
              and runtime["python_sha256"] == c.digest(Path(sys.executable).read_bytes()),
              "active Python differs from I1 runtime")
+    profile_root, profile = None, None
+    if not trust.fixture_only:
+        c.ensure(type(runtime["profile"]) is str and bool(runtime["profile"]), "missing scientific I1 runtime profile")
+        profile_file = c.safe_path(trust.governance_root, runtime["profile"] + "/provenance.json", must_exist=True)
+        profile_root = profile_file.parent
+        profile = c.strict_loads(_read(profile_root, "provenance.json", runtime["profile_sha256"]))
+        c.ensure(profile["requirements_sha256"] == dependency_lock_sha256, "I1 runtime profile differs from dependency lock")
     required = {"numpy"} if trust.fixture_only else _SCIENTIFIC_PACKAGES
     packages = runtime["packages"]
     c.ensure(type(packages) is dict and required <= packages.keys(), "I1 runtime package coverage differs")
@@ -277,23 +308,26 @@ def _runtime(runtime, trust, dependency_lock_sha256, *, full=False):
         _shape(entry, {"version", "module", "sha256"}, "invalid I1 package identity")
         c.ensure(entry["module"] == _PACKAGE_MODULES.get(name, name),
                  "I1 distribution-to-module identity differs")
-        spec = util.find_spec(entry["module"])
+        # PIQP replaces its package's __spec__ with the selected native module
+        # after import. Resolve the installed wrapper independently of sys.modules.
+        spec = (PathFinder.find_spec(entry["module"], [str(Path(sys.prefix) / "Lib/site-packages")])
+                if name == "piqp" and not trust.fixture_only else util.find_spec(entry["module"]))
         c.ensure(spec is not None and spec.origin is not None and metadata.version(name) == entry["version"]
                  and c.digest(Path(spec.origin).read_bytes()) == entry["sha256"],
                  f"active I1 runtime package differs: {name}")
         if not trust.fixture_only:
             c.ensure(Path(spec.origin).resolve().is_relative_to(Path(sys.prefix).resolve()),
                      f"active I1 package is outside the locked runtime: {name}")
+        if name == "piqp" and not trust.fixture_only and entry["module"] in sys.modules:
+            loaded = sys.modules[entry["module"]].__spec__
+            c.ensure(loaded is not None and loaded.origin is not None, "active PIQP module origin is missing")
+            if Path(loaded.origin) != Path(spec.origin):
+                _verify_piqp_native(loaded.origin, Path(sys.prefix), profile_root,
+                                    profile["scientific_runtime"]["manifest_sha256"])
     if trust.fixture_only:
         c.ensure(all(runtime[k] is None for k in ("profile", "profile_sha256", "verifier_sha256")),
                  "fixture-only I1 runtime cannot represent a scientific profile")
         return
-    c.ensure(type(runtime["profile"]) is str and bool(runtime["profile"]), "missing scientific I1 runtime profile")
-    profile_file = c.safe_path(trust.governance_root, runtime["profile"] + "/provenance.json", must_exist=True)
-    profile_root = profile_file.parent
-    raw = _read(profile_root, "provenance.json", runtime["profile_sha256"])
-    profile = c.strict_loads(raw)
-    c.ensure(profile["requirements_sha256"] == dependency_lock_sha256, "I1 runtime profile differs from dependency lock")
     locked = {re.sub(r"[-_.]+", "-", row["name"]).lower(): row["version"] for row in profile["distributions"]}
     c.ensure(required <= locked.keys() and all(locked.get(name) == entry["version"]
                                              for name, entry in packages.items()),
