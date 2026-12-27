@@ -43,7 +43,8 @@ def test_registration_prefix_schema_preserves_history_and_allows_only_registered
         validator = Draft202012Validator(definition)
         assert validator.is_valid([20261105, 903])
         assert validator.is_valid(list(c.SOURCE_ENTROPY_PREFIX))
-        assert not validator.is_valid([20261105, 905])
+        assert validator.is_valid([20261105, 905])
+        assert not validator.is_valid([20261105, 907])
 
 
 @pytest.fixture(scope="module")

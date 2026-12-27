@@ -21,6 +21,7 @@ from . import authority as i1
 from . import contracts as c
 from . import stream_inputs as stream
 from . import generation_budget as storage
+from . import phase_inputs as phase
 from .generation_storage_windows import BorrowedLease, GenerationBudget3
 from .authority import (
     ApprovalTrust,
@@ -1245,6 +1246,13 @@ def _storage_check(reason):
         budget.check(reason)
 
 
+class _StageProof:
+    """Process-local one-use proof of full semantic validation under a live budget."""
+
+
+_STAGE_PROOFS = WeakKeyDictionary()
+
+
 def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
     protocol_raw = i1._read(context.root, protocol_ref["path"], protocol_ref["sha256"])
     protocol_parts = c._relative_parts(protocol_ref["path"])
@@ -1260,15 +1268,33 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
     for ref in _check_campaign_result(staged, protocol_ref, slot, entry, result):
         path = c.safe_path(stage, ref["path"], must_exist=True)
         _durable_write(path, i1._read(stage, ref["path"], ref["sha256"]), overwrite=True)
-    return result
-
-
-def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result, *, fresh_stage=False):
     budget = storage.active()
-    if fresh_stage and type(budget) is GenerationBudget3:
-        # This branch is reachable only after this invocation's _stage checked
-        # the full graph and durably rewrote its exact bytes. Rehash the protocol
-        # and every staged file below before copying; recovery always revalidates.
+    proof = None
+    if type(budget) is GenerationBudget3:
+        budget._require_live()
+        proof = _StageProof()
+        _STAGE_PROOFS[proof] = (budget, context, c.canonical_bytes(protocol_ref), stage,
+                                slot, _digest(entry), _digest(result))
+    return result, proof
+
+
+def _read_published_exact(root, ref):
+    # Match the exact path spelling and regular-file checks of stream admission.
+    raw = phase._open_bytes(root, ref["path"])
+    c.ensure(c.digest(raw) == ref["sha256"], "published artifact byte identity differs")
+    return raw
+
+
+def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result, *, fresh_stage=False,
+                           stage_proof=None):
+    budget = storage.active()
+    proof = _STAGE_PROOFS.pop(stage_proof, None) if type(stage_proof) is _StageProof else None
+    verified = (fresh_stage and type(budget) is GenerationBudget3 and proof is not None
+                and proof[0] is budget and proof[1] is context
+                and proof[2:] == (c.canonical_bytes(protocol_ref), stage, slot, _digest(entry), _digest(result)))
+    if verified:
+        # The exact staged graph was fully checked. Reopen its protocol and
+        # every artifact by digest, then reopen every published byte below.
         budget._require_live()
         i1._read(stage, protocol_ref["path"], protocol_ref["sha256"])
         refs = _campaign_result_refs(context, slot, entry, result)
@@ -1295,7 +1321,14 @@ def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, r
                      "previous campaign publication differs from staged bytes")
         else:
             _durable_write(target, raw)
-    _check_campaign_result(context, protocol_ref, slot, entry, result)
+    if verified:
+        # All target dependencies are the same exact bytes as the validated
+        # staged graph. Recovery and unproven callers still revalidate fully.
+        _read_published_exact(context.root, protocol_ref)
+        for ref in refs:
+            _read_published_exact(context.root, ref)
+    else:
+        _check_campaign_result(context, protocol_ref, slot, entry, result)
 
 
 def _release_committed_stage(stage, protocol_ref, result):
@@ -1405,6 +1438,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 _durable_directory(journal)
                 _durable_write(journal / "plan.json", journal_identity)
             fresh_stage = False
+            stage_proof = None
             if attempt.exists():
                 c.ensure(in_flight is not None and _campaign_file(attempt / "intent.json") == intent
                          and in_flight["intent_sha256"] == c.digest(intent),
@@ -1432,7 +1466,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 check_active()
                 if invocation is not None:
                     _arm_invocation(invocation,attempt/"intent.json",intent,raw)
-                result = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit)
+                result, stage_proof = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit)
                 fresh_stage = True
                 ready_raw = c.canonical_bytes(result)
                 _storage_check("pre-ready-publication")
@@ -1447,7 +1481,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             c.ensure(in_flight is not None and in_flight["ready_sha256"] == _digest(result),
                      "publication lacks the exact anchored ready result")
             _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result,
-                                   fresh_stage=fresh_stage)
+                                   fresh_stage=fresh_stage, stage_proof=stage_proof)
             check_time()
             check_active()
             c.ensure(in_flight["ready_sha256"] == _digest(result),

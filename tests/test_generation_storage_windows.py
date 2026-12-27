@@ -392,7 +392,7 @@ def test_fresh_policy3_publication_rehashes_stage_protocol(tmp_path, monkeypatch
     assert not (fixture.root / "fixture-N01-r0-train-u00").exists()
 
 
-def test_policy3_fresh_publish_retains_full_target_and_resume_checks(tmp_path, monkeypatch):
+def test_policy3_fresh_publish_checks_target_bytes_and_revalidates_on_resume(tmp_path, monkeypatch):
     fixture = campaign_fixture(tmp_path)
     original = g._check_campaign_result
     calls = []
@@ -404,7 +404,7 @@ def test_policy3_fresh_publish_retains_full_target_and_resume_checks(tmp_path, m
     monkeypatch.setattr(g, "_check_campaign_result", observe)
     result = fixture.run()
     assert result["complete"]
-    assert fixture.root in calls
+    assert fixture.root not in calls
     assert any(path.name == "artifacts" and path != fixture.root for path in calls)
     count = len(calls)
     assert fixture.run() == result
@@ -439,3 +439,29 @@ def test_fresh_policy3_refuses_result_mutated_after_publication(tmp_path, monkey
     with pytest.raises(c.ContractError, match="result changed during publication"):
         fixture.run()
     assert not (fixture.root / ".generation/00000.json").exists()
+
+
+def test_fresh_policy3_rejects_changed_target_bytes(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    original = g.phase._open_bytes
+
+    def changed(root, relative, **kwargs):
+        raw = original(root, relative, **kwargs)
+        if root == fixture.root and relative.endswith("-source.json"):
+            return raw + b" "
+        return raw
+
+    monkeypatch.setattr(g.phase, "_open_bytes", changed)
+    with pytest.raises(c.ContractError, match="published artifact byte identity differs"):
+        fixture.run()
+    assert not (fixture.root / ".generation/00000.json").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows case-insensitive aliases")
+def test_published_exact_rejects_case_alias(tmp_path):
+    path = tmp_path / "Source.json"
+    path.write_bytes(b"original")
+    ref = {"path": "Source.json", "sha256": c.digest(b"original")}
+    assert g._read_published_exact(tmp_path, ref) == b"original"
+    with pytest.raises(c.ContractError, match="case|alias"):
+        g._read_published_exact(tmp_path, {**ref, "path": "source.json"})
