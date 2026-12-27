@@ -672,7 +672,12 @@ def test_adversarial_consumer_reconstructs_exact_ordered_recipe(loader, result, 
 
 def test_parallel_exact_namespace_matches_serial_and_refuses_mutations(census, actual_tree):
     _, _, rows, namespaces, _ = actual_tree
-    ordinary = census.query(rows, namespaces)
+    parallel = census.function
+    try:
+        census.function = census.serial
+        ordinary = census.query(rows, namespaces)
+    finally:
+        census.function = parallel
     compact = census.query_verified(rows, namespaces)
     assert all(compact[k] == ordinary[k] for k in compact)
     for change in ("identity", "size", "attributes", "name", "missing", "alias"):
@@ -712,7 +717,12 @@ def test_parallel_exact_namespace_above_worker_threshold(census, tmp_path):
             handles.append(handle)
             rows.append(native.inspect(path, handle, directory))
         namespaces = {root: native.namespace(handles[0])}
-        ordinary = census.query(rows, namespaces)
+        parallel = census.function
+        try:
+            census.function = census.serial
+            ordinary = census.query(rows, namespaces)
+        finally:
+            census.function = parallel
         compact = census.query_verified(rows, namespaces)
         assert all(compact[k] == ordinary[k] for k in compact)
         changed = copy.deepcopy(namespaces)

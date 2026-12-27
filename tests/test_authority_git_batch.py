@@ -66,3 +66,28 @@ def test_batch_refuses_corrupt_or_failed_git_output(committed, monkeypatch, corr
     monkeypatch.setattr(a.subprocess, "run", corrupt)
     with pytest.raises(c.ContractError, match="reviewed Git object"):
         a._committed_sources(root, commit, files)
+
+def test_worker_git_proof_is_bound_to_worker_and_complete_lock(committed, monkeypatch):
+    root, commit, files = committed
+    calls = []
+    original = a._committed_sources
+
+    def observed(*args):
+        calls.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(a, "_committed_sources", observed)
+    a._committed_in_worker.cache_clear()
+    try:
+        worker = object()
+        entries = tuple(sorted(files.items()))
+        a._committed_in_worker(worker, root, commit, entries)
+        a._committed_in_worker(worker, root, commit, entries)
+        assert len(calls) == 1
+        changed = dict(files, **{"a.py": "0" * 64})
+        with pytest.raises(c.ContractError):
+            a._committed_in_worker(worker, root, commit, tuple(sorted(changed.items())))
+        a._committed_in_worker(object(), root, commit, entries)
+        assert len(calls) == 3
+    finally:
+        a._committed_in_worker.cache_clear()

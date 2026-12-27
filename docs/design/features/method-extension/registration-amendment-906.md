@@ -26,3 +26,10 @@ leaf and Python decoder remain available for independent comparison.
 This optimization changes neither the audit barriers nor the 30-second
 full-operation or 24-hour campaign limits. Excluded timing evidence must be
 measured separately from scientific qualification.
+
+The serial native export is independently exercised against the parallel
+comparison on actual Windows handles, including inventories above the worker
+threshold. A live scientific worker may reuse an exact, successfully verified
+Git object proof for the same worker, root, commit and complete source map.
+Current product and engine HEADs and all live source custody are still checked
+on every admission. Other callers perform fresh Git object verification.

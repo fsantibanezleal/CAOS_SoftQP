@@ -254,13 +254,17 @@ def _committed_sources(root, commit, files):
         verify(batch)
 
 
+@lru_cache(maxsize=1)
+def _committed_in_worker(worker, root, commit, files):
+    """Reuse a verified Git object proof only for this live worker and exact lock."""
+    _committed_sources(root, commit, dict(files))
+
+
 def _sources(lock, trust, *, verify_committed=False):
     c.ensure(_head(trust.product_root) == lock["product_commit"]
              and _head(trust.engine_root) == lock["engine_commit"], "I1 source commit differs")
     files = lock["files"]
     c.ensure(type(files) is dict and _REQUIRED_FILES <= files.keys(), "incomplete I1 source map")
-    if verify_committed and not trust.fixture_only:
-        _committed_sources(trust.product_root, lock["product_commit"], files)
     # The scientific worker holds verified source files open with Windows
     # write/delete sharing denied. Reuse only exact live identities from that
     # custody scope. Every other locked file still receives a fresh byte check.
@@ -273,6 +277,11 @@ def _sources(lock, trust, *, verify_committed=False):
         except (AttributeError, TypeError, ValueError, RuntimeError, OSError) as error:
             raise c.ContractError("active I1 source custody differs") from error
         c.ensure(type(matched) is set and matched <= files.keys(), "invalid source custody proof")
+    if verify_committed and not trust.fixture_only:
+        if matched:
+            _committed_in_worker(worker, trust.product_root.resolve(), lock["product_commit"], tuple(sorted(files.items())))
+        else:
+            _committed_sources(trust.product_root, lock["product_commit"], files)
     for path, expected in files.items():
         if path not in matched:
             _read(trust.product_root, path, expected)

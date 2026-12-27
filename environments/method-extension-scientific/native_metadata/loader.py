@@ -489,6 +489,9 @@ class Census:
                 actual = C.create_unicode_buffer(32768)
                 length = api.GetModuleFileNameW(dll._handle, actual, len(actual))
                 require(0 < length < len(actual) and Path(actual.value) == path, "loaded native module path differs")
+                serial = dll.softqp_metadata_census_v2
+                serial.argtypes, serial.restype = [C.POINTER(Request), C.POINTER(Result)], C.c_int32
+                self.serial = serial
                 function = dll.softqp_metadata_parallel_census_v2
                 function.argtypes, function.restype = [C.POINTER(Request), C.POINTER(Result)], C.c_int32
                 compare = dll.softqp_metadata_compare_v2
