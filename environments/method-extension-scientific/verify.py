@@ -1494,6 +1494,12 @@ def read_published_phase(path, deadline, *, clock=time.monotonic, sleep=time.sle
         return raw
 
 
+
+def require_sampled_memory(peak, recovery):
+    require(peak < RSS, "owned process working-set limit exceeded")
+    if recovery:
+        require(peak < 4 * 2**30, "candidate recovery combined RSS cap exceeded")
+
 def require_watchdog_deadline(watchdog):
     if watchdog is not None and watchdog.now() >= watchdog.deadline:
         raise TimeoutError("candidate 24-hour bake deadline")
@@ -1615,8 +1621,8 @@ def supervise(args):
                     for pid in members:
                         total += sample_owned_peak(sample, pid, lambda: owned_job_pids(job))
                     peak = max(peak, total)
-                    require(time.monotonic() - phase_start < limit and peak < RSS,
-                            f"{stage} deadline or RSS bound exceeded")
+                    require(time.monotonic() - phase_start < limit, f"{stage} deadline exceeded")
+                    require_sampled_memory(peak, recovery)
                     if watchdog is not None:
                         watchdog.step(owned_pids=members, combined_peak_rss=peak)
                     return members
@@ -1628,7 +1634,6 @@ def supervise(args):
                     members = sample_stage()
                     elapsed = time.monotonic() - phase_start
                     if recovery:
-                        require(peak < 4 * 2**30, "candidate recovery combined RSS cap exceeded")
                         marker = args.run / "recovery-start.json"
                         if stage == "candidate-recovery" and marker.is_file() and recovery_deadline is None:
                             ready = read_marker(marker)

@@ -373,3 +373,13 @@ def test_adversarial_phase_supervisor_errors_are_never_treated_as_file_retries()
     with pytest.raises(PermissionError, match="supervisor failure"):
         read(SimpleNamespace(read_bytes=lambda: b"{}"), 2, clock=lambda: 0,
              sleep=lambda seconds: pytest.fail("unexpected retry"), tick=failed_tick)
+
+
+def test_adversarial_recovery_memory_cap_applies_to_every_sample():
+    check = VERIFY["require_sampled_memory"]
+    check(4 * 2**30 - 1, True)
+    check(4 * 2**30, False)
+    with pytest.raises(ValueError, match="recovery combined RSS"):
+        check(4 * 2**30, True)
+    with pytest.raises(ValueError, match="working-set limit"):
+        check(8 * 2**30, False)
