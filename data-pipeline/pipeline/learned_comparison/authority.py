@@ -9,6 +9,7 @@ from hashlib import sha1, sha256
 from functools import lru_cache
 from importlib.machinery import PathFinder
 from pathlib import Path
+import os
 import platform
 import re
 import subprocess
@@ -192,6 +193,48 @@ def _head(root):
     return result.stdout.strip()
 
 
+@lru_cache(maxsize=8)
+def _confirmed_loose_head(worker, root, head_bytes, ref_bytes, config_bytes, git_environment):
+    """Confirm each distinct ordinary loose-ref state against Git itself."""
+    return _head(root)
+
+
+def _current_head(root, trust):
+    """Reuse Git's answer only for an unchanged, directly observed loose ref.
+
+    Linked worktrees, packed refs, symbolic chains and unusual configurations
+    fall back to Git. A changed ref or configuration must be confirmed again.
+    """
+    worker = sys.modules.get("softqp_runtime_custody")
+    if trust.fixture_only or worker is None or not (sys.flags.isolated and sys.flags.no_site
+                                                    and sys.flags.dont_write_bytecode):
+        return _head(root)
+    root = Path(root).resolve(strict=True)
+    git = root / ".git"
+    try:
+        if not git.is_dir() or getattr(git.lstat(), "st_file_attributes", 0) & 0x400:
+            return _head(root)
+        head = (git / "HEAD").read_bytes()
+        match = re.fullmatch(rb"ref: (refs/heads/[A-Za-z0-9_/-]+)\r?\n?", head)
+        if match is None or b"//" in match[1] or match[1].endswith(b"/"):
+            return _head(root)
+        ref = git / match[1].decode("ascii")
+        if ref.resolve(strict=True).parts != ref.parts:
+            return _head(root)
+        raw = ref.read_bytes()
+        if re.fullmatch(rb"[0-9a-f]{40}\r?\n?", raw) is None:
+            return _head(root)
+        config = (git / "config").read_bytes()
+        environment = tuple(sorted((k, v) for k, v in os.environ.items() if k.upper().startswith("GIT_")))
+        observed = _confirmed_loose_head(worker, root, head, raw, config, environment)
+        # A raced change cannot be accepted as the observed loose state.
+        if observed != raw.strip().decode("ascii") or (git / "HEAD").read_bytes() != head:
+            return _head(root)
+        return observed
+    except OSError:
+        return _head(root)
+
+
 def _literal_git_file(root, revision, path):
     return subprocess.run(["git", "--no-replace-objects", "-C", str(root), "show", f"{revision}:{path}"],
                           capture_output=True, check=False, timeout=10)
@@ -261,8 +304,8 @@ def _committed_in_worker(worker, root, commit, files):
 
 
 def _sources(lock, trust, *, verify_committed=False):
-    c.ensure(_head(trust.product_root) == lock["product_commit"]
-             and _head(trust.engine_root) == lock["engine_commit"], "I1 source commit differs")
+    c.ensure(_current_head(trust.product_root, trust) == lock["product_commit"]
+             and _current_head(trust.engine_root, trust) == lock["engine_commit"], "I1 source commit differs")
     files = lock["files"]
     c.ensure(type(files) is dict and _REQUIRED_FILES <= files.keys(), "incomplete I1 source map")
     # The scientific worker holds verified source files open with Windows

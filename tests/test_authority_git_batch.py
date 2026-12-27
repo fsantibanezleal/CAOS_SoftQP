@@ -91,3 +91,35 @@ def test_worker_git_proof_is_bound_to_worker_and_complete_lock(committed, monkey
         assert len(calls) == 3
     finally:
         a._committed_in_worker.cache_clear()
+
+
+def test_live_loose_head_is_reconfirmed_after_changes(committed, monkeypatch):
+    from types import SimpleNamespace
+    root, commit, _ = committed
+    worker = object()
+    monkeypatch.setattr(a, "sys", SimpleNamespace(
+        modules={"softqp_runtime_custody": worker},
+        flags=SimpleNamespace(isolated=True, no_site=True, dont_write_bytecode=True)))
+    trust = SimpleNamespace(fixture_only=False)
+    calls = []
+    original = a._head
+    def observed(path):
+        calls.append(path)
+        return original(path)
+    monkeypatch.setattr(a, "_head", observed)
+    a._confirmed_loose_head.cache_clear()
+    try:
+        assert a._current_head(root, trust) == commit
+        assert a._current_head(root, trust) == commit
+        assert len(calls) == 1
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture", "-c",
+                        "user.email=fixture@example.invalid", "commit", "--allow-empty", "-m", "next"],
+                       check=True, capture_output=True)
+        new = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"]).decode().strip()
+        assert new != commit
+        assert a._current_head(root, trust) == new
+        subprocess.run(["git", "-C", str(root), "pack-refs", "--all", "--prune"], check=True)
+        assert a._current_head(root, trust) == new
+        assert len(calls) >= 3
+    finally:
+        a._confirmed_loose_head.cache_clear()
