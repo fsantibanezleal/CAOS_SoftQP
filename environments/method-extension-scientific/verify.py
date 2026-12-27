@@ -1473,6 +1473,21 @@ def sample_owned_peak(sample, pid, current_members):
             raise
         return 0
 
+
+def read_published_phase(path, deadline, *, clock=time.monotonic, sleep=time.sleep):
+    """Read an atomically published result with a bounded Windows sharing retry."""
+    retry_until = min(deadline, clock() + 1.0)
+    while True:
+        try:
+            raw = path.read_bytes()
+            require(clock() < deadline, "phase result read exceeded its deadline")
+            return raw
+        except PermissionError:
+            remaining = retry_until - clock()
+            if remaining <= 0:
+                raise
+            sleep(min(.025, remaining))
+
 def supervise(args):
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
             and not sys.flags.optimize, "isolated no-site supervisor required")
@@ -1631,7 +1646,9 @@ def supervise(args):
                     if path.is_file() and slot == finish:
                         if watchdog is not None and stage == "heldout-inputs":
                             watchdog.require_complete()
-                        entry = json.loads(path.read_bytes())
+                        entry = json.loads(read_published_phase(path, phase_start + limit))
+                        elapsed = time.monotonic() - phase_start
+                        require(elapsed < limit, f"{stage} deadline exceeded reading result")
                         require(entry["stage"] == stage and entry["pid"] in result["owned_pids"],
                                 "worker observation path does not bind the owned phase")
                         if watchdog is not None and stage == "scan":

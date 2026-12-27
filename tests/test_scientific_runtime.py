@@ -295,3 +295,35 @@ def test_adversarial_memory_sample_only_ignores_departed_job_members():
 
     with pytest.raises(RuntimeError, match="job query failed"):
         sample_owned(unavailable, 42, broken_query)
+
+
+def test_adversarial_phase_read_retries_only_bounded_permission_errors():
+    from types import SimpleNamespace
+    read = VERIFY["read_published_phase"]
+    now = [0.0]
+    calls = []
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    def transient():
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError("sharing violation")
+        return b'{"stage":"cold"}'
+
+    assert read(SimpleNamespace(read_bytes=transient), 2, clock=lambda: now[0], sleep=sleep) == b'{"stage":"cold"}'
+    assert len(calls) == 3
+
+    def denied():
+        raise PermissionError("persistent denial")
+
+    with pytest.raises(PermissionError, match="persistent"):
+        read(SimpleNamespace(read_bytes=denied), .12, clock=lambda: now[0], sleep=sleep)
+    assert now[0] <= .12
+
+    def missing():
+        raise FileNotFoundError("not published")
+
+    with pytest.raises(FileNotFoundError, match="not published"):
+        read(SimpleNamespace(read_bytes=missing), 2, clock=lambda: now[0], sleep=sleep)
