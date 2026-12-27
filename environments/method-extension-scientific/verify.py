@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from types import ModuleType
@@ -383,12 +384,20 @@ def generation_supervisor_bytes(root, policy, stamp):
                         limit, expected_sha256 = row["identity"]
                         load(path, expected_sha256)
         require(limit is not None and info.st_size <= limit,
-                "unknown or oversized generation supervisor file")
+                f"unknown or oversized generation supervisor file: {name}")
         total += info.st_size
     require(pending_stages <= 1 and pending_slots <= 2,
             "generation supervisor contains orphaned or concurrent pending markers")
     require(total <= GENERATION_SUPERVISOR_ALLOWANCE, "generation supervisor storage reservation exceeded")
     return total
+
+
+def generation_worker_scratch(root):
+    """Use the owned root without tempfile's writable-directory probe or a cache subdirectory."""
+    require(root.is_dir() and root.resolve(strict=True).parts == root.parts,
+            "generation worker scratch is not the exact owned directory")
+    tempfile.tempdir = str(root)
+    os.environ["TORCHINDUCTOR_CACHE_DIR"] = str(root)
 
 
 def bounded_generation_logs(process, stdout, stderr):
@@ -1190,6 +1199,8 @@ def require_native_leaf(args, held, roots, spec, violations):
 
 def worker(args):
     started = time.monotonic()
+    if args.campaign:
+        generation_worker_scratch(args.run)
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode and
             sys.flags.optimize == 0 and sys.pycache_prefix == str(args.run / "empty-bytecode-prefix") and
             not Path(sys.pycache_prefix).exists(), "isolated no-site and unused bytecode prefix required")
