@@ -327,3 +327,49 @@ def test_adversarial_phase_read_retries_only_bounded_permission_errors():
 
     with pytest.raises(FileNotFoundError, match="not published"):
         read(SimpleNamespace(read_bytes=missing), 2, clock=lambda: now[0], sleep=sleep)
+
+
+def test_adversarial_phase_retry_and_read_cannot_cross_bake_deadline():
+    from types import SimpleNamespace
+    now = [0]
+    watchdog = SimpleNamespace(now=lambda: now[0], deadline=100)
+    check = VERIFY["require_watchdog_deadline"]
+    read = VERIFY["read_published_phase"]
+
+    def late_read():
+        now[0] = 100
+        return b"{}"
+
+    with pytest.raises(TimeoutError, match="bake deadline"):
+        read(SimpleNamespace(read_bytes=late_read), 2, clock=lambda: 0,
+             tick=lambda: check(watchdog))
+
+    now[0] = 0
+    ticks = []
+
+    def denied():
+        raise PermissionError("sharing")
+
+    def tick():
+        ticks.append(now[0])
+        now[0] += 50
+        check(watchdog)
+
+    with pytest.raises(TimeoutError, match="bake deadline"):
+        read(SimpleNamespace(read_bytes=denied), 2, clock=lambda: now[0] / 1000,
+             sleep=lambda seconds: None, tick=tick)
+    assert ticks == [0, 50]
+    with pytest.raises(TimeoutError, match="bake deadline"):
+        check(watchdog)
+
+
+def test_adversarial_phase_supervisor_errors_are_never_treated_as_file_retries():
+    from types import SimpleNamespace
+    read = VERIFY["read_published_phase"]
+
+    def failed_tick():
+        raise PermissionError("supervisor failure")
+
+    with pytest.raises(PermissionError, match="supervisor failure"):
+        read(SimpleNamespace(read_bytes=lambda: b"{}"), 2, clock=lambda: 0,
+             sleep=lambda seconds: pytest.fail("unexpected retry"), tick=failed_tick)

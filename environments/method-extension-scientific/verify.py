@@ -1474,19 +1474,30 @@ def sample_owned_peak(sample, pid, current_members):
         return 0
 
 
-def read_published_phase(path, deadline, *, clock=time.monotonic, sleep=time.sleep):
+def read_published_phase(path, deadline, *, clock=time.monotonic, sleep=time.sleep, tick=None):
     """Read an atomically published result with a bounded Windows sharing retry."""
     retry_until = min(deadline, clock() + 1.0)
     while True:
         try:
             raw = path.read_bytes()
-            require(clock() < deadline, "phase result read exceeded its deadline")
-            return raw
         except PermissionError:
             remaining = retry_until - clock()
             if remaining <= 0:
                 raise
-            sleep(min(.025, remaining))
+            if tick is not None:
+                tick()
+            sleep(min(.01 if tick is not None else .025, remaining))
+            continue
+        if tick is not None:
+            tick()
+        require(clock() < deadline, "phase result read exceeded its deadline")
+        return raw
+
+
+def require_watchdog_deadline(watchdog):
+    if watchdog is not None and watchdog.now() >= watchdog.deadline:
+        raise TimeoutError("candidate 24-hour bake deadline")
+
 
 def supervise(args):
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
@@ -1595,20 +1606,27 @@ def supervise(args):
                 phase_start = time.monotonic()
                 peak = 0
                 path = args.run / (stage + ".json")
-                while True:
-                    require(generation_logs is None or not generation_logs[0].is_set(),
-                            "generation diagnostic byte limit exceeded")
-                    generation_supervisor_bytes(args.run, generation_policy, stamp)
+
+                def sample_stage():
+                    nonlocal peak
                     members = owned_job_pids(job)
                     result["owned_pids"] = sorted(set(result["owned_pids"]) | set(members))
                     total = sample(os.getpid())[1] if watchdog is not None or recovery else 0
                     for pid in members:
                         total += sample_owned_peak(sample, pid, lambda: owned_job_pids(job))
                     peak = max(peak, total)
-                    elapsed = time.monotonic() - phase_start
-                    require(elapsed < limit and peak < RSS, f"{stage} deadline or RSS bound exceeded")
+                    require(time.monotonic() - phase_start < limit and peak < RSS,
+                            f"{stage} deadline or RSS bound exceeded")
                     if watchdog is not None:
                         watchdog.step(owned_pids=members, combined_peak_rss=peak)
+                    return members
+
+                while True:
+                    require(generation_logs is None or not generation_logs[0].is_set(),
+                            "generation diagnostic byte limit exceeded")
+                    generation_supervisor_bytes(args.run, generation_policy, stamp)
+                    members = sample_stage()
+                    elapsed = time.monotonic() - phase_start
                     if recovery:
                         require(peak < 4 * 2**30, "candidate recovery combined RSS cap exceeded")
                         marker = args.run / "recovery-start.json"
@@ -1646,7 +1664,7 @@ def supervise(args):
                     if path.is_file() and slot == finish:
                         if watchdog is not None and stage == "heldout-inputs":
                             watchdog.require_complete()
-                        entry = json.loads(read_published_phase(path, phase_start + limit))
+                        entry = json.loads(read_published_phase(path, phase_start + limit, tick=sample_stage))
                         elapsed = time.monotonic() - phase_start
                         require(elapsed < limit, f"{stage} deadline exceeded reading result")
                         require(entry["stage"] == stage and entry["pid"] in result["owned_pids"],
@@ -1660,7 +1678,13 @@ def supervise(args):
                         break
                     require(process.poll() is None, f"owned process exited before {stage}")
                     time.sleep(.01 if watchdog is not None else .05)
-            require(process.wait(timeout=3) == 0, "worker shutdown failed")
+            shutdown_deadline = time.monotonic() + 3
+            while process.poll() is None:
+                require(time.monotonic() < shutdown_deadline, "worker shutdown deadline exceeded")
+                sample_stage()
+                time.sleep(.01)
+            require(process.wait(timeout=0) == 0, "worker shutdown failed")
+            require_watchdog_deadline(watchdog)
             if generation_logs is not None:
                 for thread in generation_logs[1]:
                     thread.join(timeout=2)
@@ -1686,6 +1710,7 @@ def supervise(args):
                 if (observed.st_dev, observed.st_ino) == (owned.st_dev, owned.st_ino) and not stage.exists():
                     final.rename(stage)
                 raise TimeoutError("candidate recovery expired during publication")
+        require_watchdog_deadline(watchdog)
         if args.heldout_fixture:
             result["status"] = "heldout-fixture-observed"
             result["fixture_only"] = True
