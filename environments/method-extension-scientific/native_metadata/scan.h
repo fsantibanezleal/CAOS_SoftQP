@@ -50,4 +50,6 @@ _Static_assert(sizeof(SqNameV2) == 40, "name size");
 _Static_assert(sizeof(SqRequestV2) == 96, "request size");
 _Static_assert(sizeof(SqResultV2) == 80, "result size");
 __declspec(dllexport) int32_t __cdecl softqp_metadata_census_v2(const SqRequestV2*, SqResultV2*);
+__declspec(dllexport) int32_t __cdecl softqp_metadata_parallel_census_v2(const SqRequestV2*, SqResultV2*);
+__declspec(dllexport) int32_t __cdecl softqp_metadata_compare_v2(const SqRequestV2*, const uint8_t*, uint64_t, SqResultV2*);
 #endif

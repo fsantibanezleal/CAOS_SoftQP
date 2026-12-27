@@ -82,7 +82,7 @@ def abi_record():
             "metadata leaf requires the exact x64 ABI")
     offsets = {key: getattr(Object, key).offset for key, _ in Object._fields_}
     require(list(offsets.values()) == [0, 8, 16, 32, 40, 48, 56, 64, 68, 72, 76], "metadata object offsets differ")
-    return {"id": ABI, "version": 2, "magic": MAGIC, "pointer_bits": 64,
+    return {"id": ABI, "version": 2, "execution": "bounded-eight-worker-exact-namespace/1", "magic": MAGIC, "pointer_bits": 64,
             "entry_bytes": 80, "entry_offsets": offsets, "request_bytes": 96, "result_bytes": 80,
             "directory_bytes": 32, "namespace_entry_bytes": 40, "name_encoding": "utf-16-le-strict",
             "function": "int32 __cdecl softqp_metadata_census_v2(const RequestV2*, ResultV2*)"}
@@ -487,8 +487,12 @@ class Census:
                 actual = C.create_unicode_buffer(32768)
                 length = api.GetModuleFileNameW(dll._handle, actual, len(actual))
                 require(0 < length < len(actual) and Path(actual.value) == path, "loaded native module path differs")
-                function = dll.softqp_metadata_census_v2
+                function = dll.softqp_metadata_parallel_census_v2
                 function.argtypes, function.restype = [C.POINTER(Request), C.POINTER(Result)], C.c_int32
+                compare = dll.softqp_metadata_compare_v2
+                compare.argtypes = [C.POINTER(Request), C.c_char_p, C.c_uint64, C.POINTER(Result)]
+                compare.restype = C.c_int32
+                self.compare = compare
                 self.dll, self.function = dll, function
                 binding.modules.append(dll)
             except BaseException:
@@ -617,3 +621,65 @@ class Census:
             return {"objects": result.visited_objects, "directories": result.visited_directories,
                     "entries": result.namespace_entries, "name_bytes": result.name_bytes, "queries": result.queries,
                     "marshal_bytes": marshal_bytes, "marshalling": marshalling}
+
+    def query_verified(self, held, namespaces):
+        """Compare every held object and exact admitted namespace in native code."""
+        binding = self.binding
+        with binding.lock:
+            binding.recheck()
+            rows = tuple(held)
+            require(len(rows) <= MAX_OBJECTS and len({r.path for r in rows}) == len(rows),
+                    "native held path inventory differs")
+            require(set(namespaces) == {r.path for r in rows if r.directory},
+                    "native namespace parent set differs")
+            objects = (Object * len(rows))()
+            encoded = []
+            count = name_bytes = directories = 0
+            for i, row in enumerate(rows):
+                require(type(row.directory) is bool and type(row.size) is int and 0 <= row.size <= 8 * 2**30,
+                        "native expected object type or EOF invalid")
+                volume, identity = row.identity
+                require(type(volume) is int and 0 <= volume < 2**64 and type(identity) is int
+                        and 0 <= identity < 2**128, "native expected full identity invalid")
+                objects[i] = Object(row.handle, volume, (C.c_ubyte * 16).from_buffer_copy(identity.to_bytes(16, "little")),
+                                    row.size, *row.basic[:3], row.basic[3], 1, int(row.directory), 0)
+                if row.directory:
+                    directories += 1
+                    folded = set()
+                    for name, (file_id, eof, attrs) in namespaces[row.path].items():
+                        require(type(name) is str and name not in (".", "..") and name.casefold() not in folded
+                                and not attrs & 0x400 and type(file_id) is int and 0 <= file_id < 2**64,
+                                "native expected namespace alias or identity differs")
+                        folded.add(name.casefold())
+                        raw = _expected_name(name, file_id, eof, attrs)
+                        encoded.append(struct.pack("<Q", i) + raw)
+                        count += 1
+                        name_bytes += len(raw) - 24
+            require(count <= MAX_OBJECTS and name_bytes <= MAX_NAME_BYTES, "native expected namespace exceeds bound")
+            expected = b"".join(encoded)
+            d = (Directory * directories)()
+            e = (Name * (count + 16))()
+            n = C.create_string_buffer(name_bytes + 4096)
+            require(count + 16 <= MAX_OBJECTS and name_bytes + 4096 <= MAX_NAME_BYTES,
+                    "native output capacity exceeds bound")
+            request = Request(MAGIC, 2, C.sizeof(Request), C.sizeof(Object), 64, 0, 0, 0,
+                              len(rows), C.addressof(objects), C.addressof(d), directories,
+                              C.addressof(e), count + 16, C.addressof(n), name_bytes + 4096)
+            result = Result()
+            status = self.compare(C.byref(request), expected, len(expected), C.byref(result))
+            require((result.magic, result.version, result.header_bytes, result.entry_bytes, result.pointer_bits, result.flags)
+                    == (MAGIC, 2, C.sizeof(Result), 80, 64, 0), "native result ABI differs")
+            require(status == result.status == 0 and result.winerror == 0 and result.failed_index == 2**64 - 1,
+                    f"native observation refused status={status}/{result.status} winerror={result.winerror}")
+            require(result.visited_objects == len(rows) and result.visited_directories == directories
+                    and result.namespace_entries == count and result.name_bytes == name_bytes,
+                    "native partial namespace observation")
+            binding.recheck()
+            return dict(objects=result.visited_objects, directories=result.visited_directories,
+                        entries=result.namespace_entries, name_bytes=result.name_bytes, queries=result.queries)
+
+
+def _expected_name(name, file_id, eof, attrs):
+    raw = name.encode("utf-16-le", "strict")
+    require(0 < len(raw) <= 510, "native namespace name exceeds NTFS component bound")
+    return struct.pack("<QqII", file_id, eof, attrs, len(raw)) + raw

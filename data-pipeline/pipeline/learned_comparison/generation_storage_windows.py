@@ -485,7 +485,7 @@ class GenerationBudget3:
                         self._namespace(path)
             else:
                 census.check(self)
-                observed=census.census.query(tuple(self.records.values()),self.namespaces)
+                observed=census.census.query_verified(tuple(self.records.values()),self.namespaces)
                 census.check(self)
                 c.ensure(observed['objects']==len(self.records)
                          and observed['directories']==len(self.namespaces),

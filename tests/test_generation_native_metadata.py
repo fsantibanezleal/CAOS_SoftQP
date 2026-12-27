@@ -669,3 +669,57 @@ def test_adversarial_consumer_reconstructs_exact_ordered_recipe(loader, result, 
         argv[slot] = "/IMPLIB:C:/foreign/output.lib"
     with pytest.raises(ValueError, match="ordered recipe"):
         loader.validate_receipt(changed, result["record"])
+
+def test_parallel_exact_namespace_matches_serial_and_refuses_mutations(census, actual_tree):
+    _, _, rows, namespaces, _ = actual_tree
+    ordinary = census.query(rows, namespaces)
+    compact = census.query_verified(rows, namespaces)
+    assert all(compact[k] == ordinary[k] for k in compact)
+    for change in ("identity", "size", "attributes", "name", "missing", "alias"):
+        altered = copy.deepcopy(namespaces)
+        values = next(iter(altered.values()))
+        name = next(iter(values))
+        ident, size, attrs = values[name]
+        if change == "identity":
+            values[name] = (ident + 1, size, attrs)
+        elif change == "size":
+            values[name] = (ident, size + 1, attrs)
+        elif change == "attributes":
+            values[name] = (ident, size, attrs ^ 1)
+        elif change == "name":
+            values[name + "-different"] = values.pop(name)
+        elif change == "missing":
+            values.pop(name)
+        else:
+            values[name.upper()] = values[name]
+        with pytest.raises(ValueError):
+            census.query_verified(rows, altered)
+
+
+def test_parallel_exact_namespace_above_worker_threshold(census, tmp_path):
+    from pipeline.learned_comparison.generation_storage_windows import Native
+
+    root = tmp_path / "parallel"
+    root.mkdir()
+    for i in range(1024):
+        (root / f"item-{i:04d}.json").write_bytes(b"{}")
+    native = Native()
+    handles, rows = [], []
+    try:
+        for path in (root, *sorted(root.iterdir())):
+            directory = path == root
+            handle = native.opened(path, directory)
+            handles.append(handle)
+            rows.append(native.inspect(path, handle, directory))
+        namespaces = {root: native.namespace(handles[0])}
+        ordinary = census.query(rows, namespaces)
+        compact = census.query_verified(rows, namespaces)
+        assert all(compact[k] == ordinary[k] for k in compact)
+        changed = copy.deepcopy(namespaces)
+        last = next(reversed(changed[root]))
+        changed[root][last] = (0, 2, 0)
+        with pytest.raises(ValueError, match="native observation refused"):
+            census.query_verified(rows, changed)
+    finally:
+        for handle in reversed(handles):
+            native.close(handle)
