@@ -1,0 +1,32 @@
+"""Excluded controls for bounded Windows process-inventory retries."""
+from pathlib import Path
+import runpy
+
+import pytest
+
+R = runpy.run_path(str(Path(__file__).resolve().parents[1]
+                       / "environments/method-extension-scientific/supervisor_recovery.py"))["retry_inventory"]
+
+
+def test_transient_incomplete_inventory_is_requeried():
+    attempts = []
+    def query(job):
+        attempts.append(job)
+        if len(attempts) < 3:
+            raise ValueError("incomplete owned process inventory")
+        return (42,)
+    clock = iter((0, 0.01, 0.02))
+    assert R(query, "job", clock=lambda: next(clock), sleep=lambda _: None) == (42,)
+    assert attempts == ["job"] * 3
+
+
+def test_persistent_or_unrelated_inventory_failure_is_closed():
+    clock = iter((0, 0.11))
+    def incomplete(_):
+        raise ValueError("incomplete owned process inventory")
+    with pytest.raises(ValueError, match="incomplete"):
+        R(incomplete, None, clock=lambda: next(clock), sleep=lambda _: None)
+    def unrelated(_):
+        raise ValueError("cannot query owned process tree")
+    with pytest.raises(ValueError, match="cannot query"):
+        R(unrelated, None, clock=lambda: 0, sleep=lambda _: pytest.fail("unexpected retry"))
