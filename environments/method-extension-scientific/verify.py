@@ -350,13 +350,17 @@ def generation_storage_scope(args, launch):
     return policy
 
 
-def generation_supervisor_bytes(root, policy, stamp):
+def generation_supervisor_bytes(root, policy, stamp, *, imports_verified=False):
     """Bound concurrent diagnostic writes within a pre-reserved allowance."""
     if policy is None:
         return 0
     total, pending_stages, pending_slots = 0, 0, 0
     stages = {"scan", "imports", "generate", "final"}
     derived = stamp.get("derived_python", {})
+    derived_seen = set()
+    imports_present = (root / "imports.json").is_file()
+    require(not imports_verified or imports_present, "generation imports receipt disappeared")
+    imports_complete = imports_verified or imports_present
     for path in root.iterdir():
         try:
             info = path.lstat()
@@ -382,7 +386,14 @@ def generation_supervisor_bytes(root, policy, stamp):
                 for module, row in derived.items():
                     if re.fullmatch(re.escape(module) + r"_[a-z0-9_]{8}\.py", name):
                         limit, expected_sha256 = row["identity"]
-                        load(path, expected_sha256)
+                        require(module not in derived_seen, "duplicate generation derived source")
+                        derived_seen.add(module)
+                        require(info.st_size <= limit, "oversized generation derived source")
+                        # PyG creates the named file before writing it. The source
+                        # loader independently holds and hashes it before execution.
+                        if imports_complete:
+                            require(info.st_size == limit, "incomplete generation derived source")
+                            load(path, expected_sha256)
         require(limit is not None and info.st_size <= limit,
                 f"unknown or oversized generation supervisor file: {name}")
         total += info.st_size
@@ -1641,7 +1652,8 @@ def supervise(args):
                 while True:
                     require(generation_logs is None or not generation_logs[0].is_set(),
                             "generation diagnostic byte limit exceeded")
-                    generation_supervisor_bytes(args.run, generation_policy, stamp)
+                    generation_supervisor_bytes(args.run, generation_policy, stamp,
+                                                imports_verified="imports" in result["stages"])
                     members = sample_stage()
                     elapsed = time.monotonic() - phase_start
                     if recovery:
@@ -1706,7 +1718,8 @@ def supervise(args):
                     thread.join(timeout=2)
                 require(not any(thread.is_alive() for thread in generation_logs[1])
                         and not generation_logs[0].is_set(), "generation diagnostic drain failed")
-                generation_supervisor_bytes(args.run, generation_policy, stamp)
+                generation_supervisor_bytes(args.run, generation_policy, stamp,
+                                            imports_verified="imports" in result["stages"])
         if recovery:
             require(recovery_deadline is not None and time.perf_counter_ns() < recovery_deadline,
                     "candidate recovery expired before publication")

@@ -43,11 +43,31 @@ def test_supervisor_checks_pinned_derived_bytes_and_size(tmp_path, verifier):
     raw = b"approved"
     stamp = {"derived_python": {name: {"identity": [len(raw), hashlib.sha256(raw).hexdigest()]}}}
     path = tmp_path / (name + "_abcdefgh.py")
+    path.write_bytes(b"")
+    assert verifier["generation_supervisor_bytes"](tmp_path, {}, stamp) == 0
+    path.write_bytes(raw[:3])
+    assert verifier["generation_supervisor_bytes"](tmp_path, {}, stamp) == 3
+    duplicate = tmp_path / (name + "_ijklmnop.py")
+    duplicate.write_bytes(b"")
+    with pytest.raises(ValueError, match="duplicate"):
+        verifier["generation_supervisor_bytes"](tmp_path, {}, stamp)
+    duplicate.unlink()
+    path.write_bytes(raw + b"x")
+    with pytest.raises(ValueError, match="oversized"):
+        verifier["generation_supervisor_bytes"](tmp_path, {}, stamp)
     path.write_bytes(raw)
-    assert verifier["generation_supervisor_bytes"](tmp_path, {}, stamp) == len(raw)
+    (tmp_path / "imports.json").write_bytes(b"{}")
+    assert verifier["generation_supervisor_bytes"](tmp_path, {}, stamp) == len(raw) + 2
+    path.write_bytes(raw[:3])
+    with pytest.raises(ValueError, match="incomplete"):
+        verifier["generation_supervisor_bytes"](tmp_path, {}, stamp)
     path.write_bytes(b"replaced")
     with pytest.raises(ValueError, match="identity"):
         verifier["generation_supervisor_bytes"](tmp_path, {}, stamp)
+    (tmp_path / "imports.json").unlink()
+    with pytest.raises(ValueError, match="receipt disappeared"):
+        verifier["generation_supervisor_bytes"](tmp_path, {}, stamp, imports_verified=True)
+    (tmp_path / "imports.json").write_bytes(b"{}")
     path.write_bytes(raw + b"x")
     with pytest.raises(ValueError):
         verifier["generation_supervisor_bytes"](tmp_path, {}, stamp)
