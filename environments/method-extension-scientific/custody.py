@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 
@@ -125,12 +126,19 @@ class HeldInventory:
         self.bound = {}
         self.roots = {}
         self.owner_pid = os.getpid()
+        self.owner_thread = threading.get_ident()
         self.live = True
 
     def __enter__(self):
+        self.require_owner()
         return self
 
+    def require_owner(self):
+        require(self.live and self.owner_pid == os.getpid()
+                and self.owner_thread == threading.get_ident(), "source custody is closed or foreign")
+
     def __exit__(self, *exception):
+        self.require_owner()
         self.live = False
         return self.stack.__exit__(*exception)
 
@@ -189,7 +197,7 @@ class HeldInventory:
 
     def matched_source_files(self, root, files):
         """Return only exact live source identities protected by our open handles."""
-        require(self.live and self.owner_pid == os.getpid(), "source custody is closed or foreign")
+        self.require_owner()
         root = Path(root).resolve(strict=True)
         matched = set()
         for rel, digest in files.items():

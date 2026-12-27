@@ -23,7 +23,9 @@ live Windows handle that denies write and delete sharing. It checks the
 held handle's file identity against the hashed file at acquisition, refuses
 reparse handles and rechecks the path identity and exact locked digest before
 reuse. Unheld files retain fresh byte verification. Closed or foreign custody
-cannot attest a source. The source and profile locks bind these changes.
+cannot attest a source. Only the creating process and thread may attest or
+close custody, preventing a concurrent close during source verification. The
+source and profile locks bind these changes.
 
 The full operation still has a 30-second deadline, including staging and
 cleanup. The operational optimization is not scientific qualification.

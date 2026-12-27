@@ -46,3 +46,18 @@ def test_acquisition_rejects_handle_for_another_file(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="held handle differs from hashed file"):
             held.check(tmp_path, "source", {"source.py": [4, digest]},
                        selected=True, hold_directories=False)
+
+def test_foreign_thread_cannot_close_or_attest_custody(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    source = tmp_path / "source.py"
+    source.write_bytes(b"original")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    with Custody() as held:
+        held.check(tmp_path, "source", {"source.py": [8, digest]}, selected=True)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            for call in (lambda: held.__exit__(None, None, None),
+                         lambda: held.matched_source_files(tmp_path, {"source.py": digest})):
+                with pytest.raises(ValueError, match="closed or foreign"):
+                    executor.submit(call).result()
+        assert held.matched_source_files(tmp_path, {"source.py": digest}) == {"source.py"}
