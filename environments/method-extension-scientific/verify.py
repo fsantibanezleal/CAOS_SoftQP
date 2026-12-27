@@ -104,6 +104,8 @@ def configuration(args):
     require(stamp["source_kind"] in ("qualification-snapshot-of-product-worktree", "committed-product-checkout"),
             "unknown product source provenance")
     verify_source_receipts(args.profile, stamp)
+    if "engine_checker_sha256" in stamp:
+        load(args.profile / "check_lock.py", stamp["engine_checker_sha256"])
     if stamp["source_kind"] == "committed-product-checkout":
         verify_committed_source(args, stamp, manifest)
     if stamp["format"] == "softqp.product-runtime-custody/v2":
@@ -124,14 +126,18 @@ def validate_runtime_stamp(stamp):
     }
     known = common | {
         "committed_source_sha256", "committed_git_manifest_sha256", "host_native",
-        "derived_python", "source_receipts", "generation_native",
+        "derived_python", "source_receipts", "generation_native", "engine_checker_sha256",
     }
     require(type(stamp) is dict and common <= stamp.keys() and stamp.keys() <= known,
             "scientific runtime stamp fields are incomplete or unknown")
+    if "engine_checker_sha256" in stamp:
+        require(type(stamp["engine_checker_sha256"]) is str
+                and re.fullmatch(r"[0-9a-f]{64}", stamp["engine_checker_sha256"]),
+                "invalid engine checker identity")
     if stamp["format"] == "softqp.product-runtime-custody/v2":
         expected = common | {
             "committed_source_sha256", "committed_git_manifest_sha256", "host_native",
-            "derived_python", "source_receipts", "generation_native",
+            "derived_python", "source_receipts", "generation_native", "engine_checker_sha256",
         }
         require(stamp["source_kind"] == "committed-product-checkout" and stamp.keys() == expected,
                 "v2 scientific runtime stamp fields differ")

@@ -76,6 +76,7 @@ def native_profile(tmp_path, result):
         "evaluation_runtime_sha256": pinned,
         "controls_sha256": pinned,
         "sdk_verify_sha256": pinned,
+        "engine_checker_sha256": pinned,
         "committed_git_manifest_sha256": __import__("hashlib").sha256(raw).hexdigest(),
         "committed_source_sha256": loader_row["sha256"],
         "host_native": {},
@@ -96,6 +97,12 @@ def test_adversarial_v2_profile_binds_exact_native_source_and_members(tmp_path, 
     assert loader["validate_record"](stamp["generation_native"]) is None
     with pytest.raises(ValueError, match="unknown"):
         verify["validate_runtime_stamp"](stamp | {"unexpected-v2-member": True})
+    with pytest.raises(ValueError, match="checker identity"):
+        verify["validate_runtime_stamp"](stamp | {"engine_checker_sha256": "not-a-digest"})
+    missing = dict(stamp)
+    del missing["engine_checker_sha256"]
+    with pytest.raises(ValueError, match="stamp fields differ"):
+        verify["validate_runtime_stamp"](missing)
     for mutate in (
         lambda value: value.__setitem__("unknown", True),
         lambda value: value.__setitem__("source_head", "0" * 40),
