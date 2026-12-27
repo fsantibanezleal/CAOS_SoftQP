@@ -275,3 +275,23 @@ def test_campaign_bounds_binds_independent_plan_and_resumed_prefix(tmp_path):
     (tmp_path/"frontier.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="byte identity differs"):
         VERIFY["campaign_bounds"](args, (json.dumps(raw), json.dumps(policy)))
+
+
+def test_adversarial_memory_sample_only_ignores_departed_job_members():
+    sample_owned = VERIFY["sample_owned_peak"]
+    failure = OSError(87, "departed or inaccessible")
+
+    def unavailable(pid):
+        raise failure
+
+    assert sample_owned(lambda pid: (10, 20), 42, lambda: pytest.fail("unexpected query")) == 20
+    assert sample_owned(unavailable, 42, lambda: (17,)) == 0
+    with pytest.raises(OSError) as caught:
+        sample_owned(unavailable, 42, lambda: (17, 42))
+    assert caught.value is failure
+
+    def broken_query():
+        raise RuntimeError("job query failed")
+
+    with pytest.raises(RuntimeError, match="job query failed"):
+        sample_owned(unavailable, 42, broken_query)

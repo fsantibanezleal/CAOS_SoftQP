@@ -1451,6 +1451,28 @@ def worker(args):
         stage_file(args.run, "final", dict(modules=origins, native=loaded_native(held, roots)), started)
 
 
+
+def owned_job_pids(job):
+    """Return a complete current inventory from the owned Windows job."""
+    class Members(ctypes.Structure):
+        _fields_ = [("assigned", wintypes.DWORD), ("count", wintypes.DWORD),
+                    ("ids", ctypes.c_size_t * 16)]
+    members = Members()
+    require(job.api.QueryInformationJobObject(job.handle, 3, ctypes.byref(members),
+            ctypes.sizeof(members), None), "cannot query owned process tree")
+    require(members.assigned == members.count <= 16, "incomplete owned process inventory")
+    return tuple(members.ids[:members.count])
+
+
+def sample_owned_peak(sample, pid, current_members):
+    """Ignore an inaccessible PID only after confirming it left the owned job."""
+    try:
+        return sample(pid)[1]
+    except OSError:
+        if pid in current_members():
+            raise
+        return 0
+
 def supervise(args):
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
             and not sys.flags.optimize, "isolated no-site supervisor required")
@@ -1562,32 +1584,22 @@ def supervise(args):
                     require(generation_logs is None or not generation_logs[0].is_set(),
                             "generation diagnostic byte limit exceeded")
                     generation_supervisor_bytes(args.run, generation_policy, stamp)
-                    class Members(ctypes.Structure):
-                        _fields_ = [("assigned", wintypes.DWORD), ("count", wintypes.DWORD),
-                                    ("ids", ctypes.c_size_t * 16)]
-                    members = Members()
-                    require(job.api.QueryInformationJobObject(job.handle, 3, ctypes.byref(members),
-                            ctypes.sizeof(members), None), "cannot query owned process tree")
-                    require(members.assigned == members.count <= 16, "incomplete owned process inventory")
-                    result["owned_pids"] = sorted(set(result["owned_pids"]) | set(members.ids[:members.count]))
+                    members = owned_job_pids(job)
+                    result["owned_pids"] = sorted(set(result["owned_pids"]) | set(members))
                     total = sample(os.getpid())[1] if watchdog is not None or recovery else 0
-                    for pid in members.ids[:members.count]:
-                        try:
-                            total += sample(pid)[1]
-                        except OSError:
-                            if process.poll() is None:
-                                raise
+                    for pid in members:
+                        total += sample_owned_peak(sample, pid, lambda: owned_job_pids(job))
                     peak = max(peak, total)
                     elapsed = time.monotonic() - phase_start
                     require(elapsed < limit and peak < RSS, f"{stage} deadline or RSS bound exceeded")
                     if watchdog is not None:
-                        watchdog.step(owned_pids=tuple(members.ids[:members.count]), combined_peak_rss=peak)
+                        watchdog.step(owned_pids=members, combined_peak_rss=peak)
                     if recovery:
                         require(peak < 4 * 2**30, "candidate recovery combined RSS cap exceeded")
                         marker = args.run / "recovery-start.json"
                         if stage == "candidate-recovery" and marker.is_file() and recovery_deadline is None:
                             ready = read_marker(marker)
-                            require(ready["pid"] in tuple(members.ids[:members.count]), "recovery owner is outside Job")
+                            require(ready["pid"] in members, "recovery owner is outside Job")
                             recovery_deadline = time.perf_counter_ns() + recovery["max_wall_seconds"] * 10**9
                             write_marker(args.run, "recovery-clock.json",
                                          {"pid": ready["pid"], "deadline_ns": recovery_deadline})
@@ -1623,7 +1635,7 @@ def supervise(args):
                         require(entry["stage"] == stage and entry["pid"] in result["owned_pids"],
                                 "worker observation path does not bind the owned phase")
                         if watchdog is not None and stage == "scan":
-                            require(entry["pid"] in tuple(members.ids[:members.count]),
+                            require(entry["pid"] in members,
                                     "candidate getter owner is outside the current Job")
                             watchdog.getter_pid = entry["pid"]
                         result["stages"][stage] = dict(seconds=elapsed, peak_tree_working_set_bytes=peak,
