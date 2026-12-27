@@ -20,7 +20,12 @@ spec.loader.exec_module(lock_tool)
 
 @pytest.fixture
 def product_repo(tmp_path):
-    return committed_controls.repo.__wrapped__(tmp_path)
+    root, _ = committed_controls.repo.__wrapped__(tmp_path)
+    helper = root / "environments/method-extension-scientific/committed_source.py"
+    helper.write_bytes(lock_tool.HELPER.read_bytes())
+    git(root, "add", str(helper))
+    git(root, "commit", "-qm", "Use the real committed source policy")
+    return root, git(root, "rev-parse", "HEAD")
 
 
 @pytest.fixture
@@ -114,3 +119,14 @@ def test_adversarial_redirected_output_parent_is_refused(tmp_path):
             os.rmdir(link)
         else:
             link.unlink()
+
+
+def test_adversarial_different_committed_helper_cannot_choose_scope(product_repo, engine):
+    product, _ = product_repo
+    engine_root, engine_head = engine
+    helper = product / "environments/method-extension-scientific/committed_source.py"
+    helper.write_bytes(b"# alternate policy\n")
+    git(product, "add", str(helper))
+    git(product, "commit", "-qm", "Change excluded policy")
+    with pytest.raises(ValueError, match="different committed source helper"):
+        lock_tool.build_lock(product, git(product, "rev-parse", "HEAD"), engine_root, engine_head)

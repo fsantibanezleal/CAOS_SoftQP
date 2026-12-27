@@ -32,6 +32,7 @@ def _source_helper():
         raise ValueError("source helper differs from its committed object")
     module = types.ModuleType("softqp_committed_source")
     module.__file__ = str(HELPER)
+    module._lock_helper_bytes = raw
     exec(compile(raw, str(HELPER), "exec"), module.__dict__)
     return module
 
@@ -47,6 +48,9 @@ def build_lock(product, product_commit, engine, engine_commit):
             raise ValueError("checkout must be an exact absolute path")
         if source.git(root, "rev-parse", "HEAD^{commit}").decode().strip() != commit:
             raise ValueError("checkout HEAD differs from nominated commit")
+    helper_path = "environments/method-extension-scientific/committed_source.py"
+    if source.git(product, "show", f"{product_commit}:{helper_path}") != source._lock_helper_bytes:
+        raise ValueError("nominated product uses a different committed source helper")
     rows, _ = source.admitted_checkout(product, product_commit)
     checker = source.safe_file(engine, CHECKER)
     frozen = source.git(engine, "show", f"{engine_commit}:{CHECKER}")
@@ -80,6 +84,10 @@ def _held_parent(parent):
             api.CloseHandle.argtypes = [W.HANDLE]
             api.GetFinalPathNameByHandleW.argtypes = [W.HANDLE, W.LPWSTR, W.DWORD, W.DWORD]
             api.GetFinalPathNameByHandleW.restype = W.DWORD
+            class AttributeTag(C.Structure):
+                _fields_ = [("attributes", W.DWORD), ("tag", W.DWORD)]
+            api.GetFileInformationByHandleEx.argtypes = [W.HANDLE, C.c_int, C.c_void_p, W.DWORD]
+            api.GetFileInformationByHandleEx.restype = W.BOOL
             for path in (*reversed(parent.parents), parent):
                 if path.resolve(strict=True).parts != path.parts:
                     raise ValueError("source-lock parent is redirected")
@@ -87,6 +95,11 @@ def _held_parent(parent):
                 if handle == C.c_void_p(-1).value:
                     raise OSError(C.get_last_error(), "cannot hold source-lock parent", str(path))
                 stack.callback(api.CloseHandle, handle)
+                info = AttributeTag()
+                if not api.GetFileInformationByHandleEx(handle, 9, C.byref(info), C.sizeof(info)):
+                    raise OSError(C.get_last_error(), "cannot inspect source-lock parent", str(path))
+                if info.attributes & 0x400 or not info.attributes & 0x10:
+                    raise ValueError("source-lock parent handle is a reparse point or not a directory")
                 buf = C.create_unicode_buffer(32768)
                 n = api.GetFinalPathNameByHandleW(handle, buf, len(buf), 0)
                 final = buf.value
