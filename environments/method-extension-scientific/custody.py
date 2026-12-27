@@ -125,6 +125,7 @@ class HeldInventory:
         self.stack = ExitStack()
         self.bound = {}
         self.roots = {}
+        self.selected_roots = {}
         self.owner_pid = os.getpid()
         self.owner_thread = threading.get_ident()
         self.live = True
@@ -160,10 +161,13 @@ class HeldInventory:
                 files[rel] = path
         else:
             files = dict(regular_tree(root, kinds=kind, directories=directories))
+        root_identity = None
         if hold_directories:
             for directory in sorted(directories):
                 handle = hold_handle(directory, directory=True)
                 self.stack.callback(windows_files().CloseHandle, handle)
+                if directory == root:
+                    root_identity = handle_identity(handle)
         require(files.keys() == expected.keys(), f"{kind} inventory differs")
         for index, (rel, path) in enumerate(files.items(), 1):
             lock = hold_handle(path)
@@ -181,6 +185,10 @@ class HeldInventory:
             self.bound[key] = (kind, rel, expected[rel], (facts.st_dev, facts.st_ino))
             if index % 1000 == 0:
                 print(f"Verified and held {kind} files {index}/{len(files)}", file=sys.stderr)
+        if selected and hold_directories and root_identity is not None and kind == "source":
+            # Every ancestor below the root and every source file is held with
+            # write/delete sharing denied. Retain only after full acquisition.
+            self.selected_roots[root] = (root_identity, {rel: row[1] for rel, row in expected.items()})
         if not selected:
             self.roots[kind] = (root, files.keys())
 
@@ -199,6 +207,24 @@ class HeldInventory:
         """Return only exact live source identities protected by our open handles."""
         self.require_owner()
         root = Path(root).resolve(strict=True)
+        proof = self.selected_roots.get(root)
+        if proof is not None:
+            root_identity, held_files = proof
+            current = hold_handle(root, directory=True)
+            try:
+                require(handle_identity(current) == root_identity, "live source root changed")
+            finally:
+                windows_files().CloseHandle(current)
+            matched = set()
+            for rel, digest in files.items():
+                if rel in held_files:
+                    require(held_files[rel] == digest, f"held source identity differs: {rel}")
+                    matched.add(rel)
+                else:
+                    relative = Path(rel)
+                    require(not relative.is_absolute() and ".." not in relative.parts
+                            and relative.as_posix() == rel, "invalid locked source path")
+            return matched
         matched = set()
         for rel, digest in files.items():
             relative = Path(rel)
