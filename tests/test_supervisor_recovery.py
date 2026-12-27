@@ -39,3 +39,19 @@ def test_recovery_arguments_are_not_forwarded_to_historical_worker():
             "--expected-supervisor-source-sha256", "digest", "--expected-profile-sha256", "profile-digest"]
     assert scope["worker_arguments"](args) == [
         "--campaign", "--profile", "profile", "--expected-profile-sha256", "profile-digest"]
+
+
+def test_historical_supervisor_executes_only_the_verified_bytes(tmp_path):
+    import hashlib
+    import json
+    scope = runpy.run_path(str(Path(__file__).resolve().parents[1]
+                               / "environments/method-extension-scientific/supervisor_recovery.py"))
+    raw = b"def supervise(): return __file__\n"
+    (tmp_path / "verify.py").write_bytes(raw)
+    sha = lambda data: hashlib.sha256(data).hexdigest()
+    provenance = json.dumps({"scientific_runtime": {"verifier_sha256": sha(raw)}}).encode()
+    (tmp_path / "provenance.json").write_bytes(provenance)
+    assert scope["load_supervisor"](tmp_path, sha(provenance))() == str(tmp_path / "verify.py")
+    (tmp_path / "verify.py").write_bytes(b"raise RuntimeError('unverified')\n")
+    with pytest.raises(ValueError, match="verifier differs"):
+        scope["load_supervisor"](tmp_path, sha(provenance))

@@ -7,7 +7,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 import time
@@ -28,6 +27,19 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+
+
+def load_supervisor(profile, expected_profile):
+    provenance = (profile / "provenance.json").read_bytes()
+    if digest(provenance) != expected_profile:
+        raise ValueError("historical profile differs")
+    verifier = profile / "verify.py"
+    raw = verifier.read_bytes()
+    if digest(raw) != json.loads(provenance)["scientific_runtime"]["verifier_sha256"]:
+        raise ValueError("historical verifier differs")
+    scope = {"__name__": "softqp_historical_supervisor", "__file__": str(verifier)}
+    exec(compile(raw, str(verifier), "exec", optimize=0), scope)
+    return scope["supervise"]
 
 def worker_arguments(arguments):
     forwarded = []
@@ -56,14 +68,8 @@ def main():
             or digest(Path(__file__).read_bytes()) != args.expected_supervisor_source_sha256
             or digest(git("show", "HEAD:" + relative)) != args.expected_supervisor_source_sha256):
         raise ValueError("supervisor source is not the pinned committed implementation")
-    provenance = (args.profile / "provenance.json").read_bytes()
-    if digest(provenance) != args.expected_profile_sha256:
-        raise ValueError("historical profile differs")
     verifier = args.profile / "verify.py"
-    if digest(verifier.read_bytes()) != json.loads(provenance)["scientific_runtime"]["verifier_sha256"]:
-        raise ValueError("historical verifier differs")
-    scope = runpy.run_path(str(verifier))
-    supervisor = scope["supervise"]
+    supervisor = load_supervisor(args.profile, args.expected_profile_sha256)
     namespace = supervisor.__globals__
     original = namespace["owned_job_pids"]
     namespace["owned_job_pids"] = lambda job: retry_inventory(original, job)
