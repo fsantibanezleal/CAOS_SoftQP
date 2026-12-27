@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import metadata, util
-from hashlib import sha256
+from hashlib import sha1, sha256
 from pathlib import Path
 import platform
 import re
@@ -189,17 +189,72 @@ def _literal_git_file(root, revision, path):
                           capture_output=True, check=False, timeout=10)
 
 
+def _committed_sources(root, commit, files):
+    """Verify locked blobs in bounded batches without spawning Git per file."""
+    c.ensure(_hex(commit, 40), "invalid I1 source commit")
+
+    def git(*args, raw=None):
+        try:
+            result = subprocess.run(["git", "--no-replace-objects", "-C", str(root), *args],
+                                    input=raw, capture_output=True, check=False, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise c.ContractError("I1 reviewed Git object unavailable") from error
+        c.ensure(result.returncode == 0, "I1 reviewed Git object unavailable")
+        return result.stdout
+
+    wanted = {name.encode("utf-8"): name for name in files}
+    rows = {}
+    for item in git("ls-tree", "-rlz", "--full-tree", commit).split(b"\0"):
+        if not item:
+            continue
+        header, name = item.split(b"\t", 1)
+        if name not in wanted:
+            continue
+        fields = header.split()
+        c.ensure(len(fields) == 4, "invalid I1 reviewed Git object")
+        mode, kind, oid, size = fields
+        path = wanted[name]
+        c.ensure(path not in rows and mode in (b"100644", b"100755") and kind == b"blob"
+                 and re.fullmatch(b"[0-9a-f]{40}", oid) and size.isdigit() and int(size) <= _LIMIT,
+                 "invalid I1 reviewed Git object")
+        rows[path] = (oid, int(size))
+    c.ensure(rows.keys() == files.keys(), "I1 source map does not match the reviewed Git object")
+
+    def verify(batch):
+        raw = git("cat-file", "--batch", raw=b"".join(oid + b"\n" for _, oid, _ in batch))
+        offset = 0
+        for path, oid, size in batch:
+            header = oid + b" blob " + str(size).encode("ascii") + b"\n"
+            c.ensure(raw[offset:offset + len(header)] == header, "invalid I1 reviewed Git object header")
+            offset += len(header)
+            blob = raw[offset:offset + size]
+            c.ensure(len(blob) == size and raw[offset + size:offset + size + 1] == b"\n"
+                     and sha256(blob).hexdigest() == files[path]
+                     and sha1(b"blob " + str(size).encode("ascii") + b"\0" + blob).hexdigest().encode() == oid,
+                     "I1 source map does not match the reviewed Git object")
+            offset += size + 1
+        c.ensure(offset == len(raw), "unexpected I1 reviewed Git object trailer")
+
+    batch, total = [], 0
+    for path, (oid, size) in rows.items():
+        if batch and (total + size > 8 * 2**20 or len(batch) >= 32):
+            verify(batch)
+            batch, total = [], 0
+        batch.append((path, oid, size))
+        total += size
+    if batch:
+        verify(batch)
+
+
 def _sources(lock, trust, *, verify_committed=False):
     c.ensure(_head(trust.product_root) == lock["product_commit"]
              and _head(trust.engine_root) == lock["engine_commit"], "I1 source commit differs")
     files = lock["files"]
     c.ensure(type(files) is dict and _REQUIRED_FILES <= files.keys(), "incomplete I1 source map")
+    if verify_committed and not trust.fixture_only:
+        _committed_sources(trust.product_root, lock["product_commit"], files)
     for path, expected in files.items():
         _read(trust.product_root, path, expected)
-        if verify_committed and not trust.fixture_only:
-            frozen = _literal_git_file(trust.product_root, lock["product_commit"], path)
-            c.ensure(frozen.returncode == 0 and c.digest(frozen.stdout) == expected,
-                     "I1 source map does not match the reviewed Git object")
     module = Path(__file__).resolve()
     path = module.relative_to(trust.product_root.resolve()).as_posix()
     c.ensure(path in files and c.digest(_MODULE_BYTES) == files[path], "loaded I1 verifier source differs")
