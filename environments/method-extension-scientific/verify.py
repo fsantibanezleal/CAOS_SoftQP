@@ -701,6 +701,16 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
 
         guardian.read_active_campaign_policy = read_active_campaign_policy
         guardian.activate_generator_slot = activate_generator_slot
+    def matched_product_sources(root, files):
+        require(args.campaign and live and os.getpid() == pid
+                and sys.modules.get(guardian.__name__) is guardian
+                and Path(root).resolve(strict=True) == args.source.resolve(strict=True),
+                "product source custody scope differs")
+        require_owned_job()
+        return held.matched_source_files(root, files)
+
+    if args.campaign:
+        guardian.matched_product_sources = matched_product_sources
     guardian.verify_active_worker = verify_active_worker
     guardian.read_active_policy = read_active_policy
     require(guardian.__name__ not in sys.modules, "unexpected preexisting active custody module")

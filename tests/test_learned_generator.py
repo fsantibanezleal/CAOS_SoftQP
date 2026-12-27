@@ -86,7 +86,7 @@ def test_plan_counts_shape_coverage_and_disjoint_seed_slots(authority, monkeypat
     assert len({row["head_id"] for row in authority.matrix["rows"]}) == 14
     assert sum(row["frames"] * 56 for row in authority.matrix["rows"]
                if row["methods"]["learned_daqp"]["eligible"]) == 14_504
-    assert slots[0].entropy(0) == [20261105, 904, 1, 0, 0, 0, 0]
+    assert slots[0].entropy(0) == [20261105, 905, 1, 0, 0, 0, 0]
     assert slots[0].entropy(0, fixture=True) == [20261122, 800003, 1, 0, 0, 0, 0]
     for arguments in (("N00", 0, "train", 0), ("N01", True, "train", 0), ("N12", 0, "test", 8)):
         with pytest.raises(ValueError, match="unknown R4"):

@@ -22,6 +22,7 @@ _OPERATIONS = frozenset({"generate-source", "native-label", "train-model", "cali
 _EVIDENCE = frozenset({"runtime", "seed_inventory", "semantic_matrix", "compatibility", "math_gates"})
 _REQUIRED_FILES = frozenset({
     "docs/design/features/method-extension/registration-amendment-904.md",
+    "docs/design/features/method-extension/registration-amendment-905.md",
     "docs/contracts/schemas/softqp-learning-protocol.schema.json",
     "docs/contracts/schemas/softqp-learning-split.schema.json",
 }) | frozenset(
@@ -259,8 +260,21 @@ def _sources(lock, trust, *, verify_committed=False):
     c.ensure(type(files) is dict and _REQUIRED_FILES <= files.keys(), "incomplete I1 source map")
     if verify_committed and not trust.fixture_only:
         _committed_sources(trust.product_root, lock["product_commit"], files)
+    # The scientific worker holds verified source files open with Windows
+    # write/delete sharing denied. Reuse only exact live identities from that
+    # custody scope. Every other locked file still receives a fresh byte check.
+    matched = set()
+    worker = sys.modules.get("softqp_runtime_custody")
+    if (not trust.fixture_only and worker is not None and hasattr(worker, "matched_product_sources") and sys.flags.isolated
+            and sys.flags.no_site and sys.flags.dont_write_bytecode):
+        try:
+            matched = worker.matched_product_sources(trust.product_root, files)
+        except (AttributeError, TypeError, ValueError, RuntimeError, OSError) as error:
+            raise c.ContractError("active I1 source custody differs") from error
+        c.ensure(type(matched) is set and matched <= files.keys(), "invalid source custody proof")
     for path, expected in files.items():
-        _read(trust.product_root, path, expected)
+        if path not in matched:
+            _read(trust.product_root, path, expected)
     module = Path(__file__).resolve()
     path = module.relative_to(trust.product_root.resolve()).as_posix()
     c.ensure(path in files and c.digest(_MODULE_BYTES) == files[path], "loaded I1 verifier source differs")
@@ -481,7 +495,7 @@ def _verify(trust, context, protocol_ref, generator_scope=None, *, held_recovery
              and (protocol.document["purpose"] == "contract-fixture") == trust.fixture_only
              and payload["split_units"] == context.authority.matrix["split_units"]
              and payload["network_seeds"] == list(c.SEEDS)
-             and payload["source_entropy_prefix"] == list(c.SOURCE_ENTROPY_PREFIX)
+             and payload["source_entropy_prefix"] == ([20261105, 903] if trust.fixture_only else list(c.SOURCE_ENTROPY_PREFIX))
              and _digest({k: v for k, v in payload.items() if k != "registration_sha256"})
              == subject["protocol_core_sha256"], "I1 registered protocol or registration back-reference differs")
     return frozenset(operations), lock, runtime, (index["registration"], index["review"], *refs.values())

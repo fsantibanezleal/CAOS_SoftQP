@@ -84,7 +84,25 @@ def windows_files():
                                 wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
     api.CreateFileW.restype = wintypes.HANDLE
     api.CloseHandle.argtypes = [wintypes.HANDLE]
+    api.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    api.GetFileInformationByHandle.restype = wintypes.BOOL
     return api
+
+
+class FileInformation(ctypes.Structure):
+    _fields_ = [("attributes", wintypes.DWORD), ("created", wintypes.FILETIME),
+                ("accessed", wintypes.FILETIME), ("written", wintypes.FILETIME),
+                ("volume", wintypes.DWORD), ("size_high", wintypes.DWORD),
+                ("size_low", wintypes.DWORD), ("links", wintypes.DWORD),
+                ("index_high", wintypes.DWORD), ("index_low", wintypes.DWORD)]
+
+
+def handle_identity(handle):
+    info = FileInformation()
+    if not windows_files().GetFileInformationByHandle(handle, ctypes.byref(info)):
+        raise OSError(ctypes.get_last_error(), "Cannot inspect custody handle")
+    require(not info.attributes & 0x400, "reparse custody handle refused")
+    return info.volume, info.index_high, info.index_low
 
 
 def hold_handle(path, *, directory=False):
@@ -93,6 +111,11 @@ def hold_handle(path, *, directory=False):
     handle = api.CreateFileW(str(path), 0x80000000, 1, None, 3, flags, None)
     if handle == ctypes.c_void_p(-1).value:
         raise OSError(ctypes.get_last_error(), f"Cannot establish write/delete custody: {path}")
+    try:
+        handle_identity(handle)
+    except BaseException:
+        api.CloseHandle(handle)
+        raise
     return handle
 
 
@@ -101,11 +124,14 @@ class HeldInventory:
         self.stack = ExitStack()
         self.bound = {}
         self.roots = {}
+        self.owner_pid = os.getpid()
+        self.live = True
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exception):
+        self.live = False
         return self.stack.__exit__(*exception)
 
     def check(self, root, kind, expected, *, selected=False, hold_directories=True):
@@ -137,6 +163,9 @@ class HeldInventory:
             # Keep the kernel handle, not a CRT file descriptor. Windows' CRT
             # caps simultaneous descriptors below the approved file count.
             with path.open("rb") as handle:
+                import msvcrt
+                require(handle_identity(lock) == handle_identity(msvcrt.get_osfhandle(handle.fileno())),
+                        f"{kind} held handle differs from hashed file: {rel}")
                 require(read_identity(handle) == expected[rel], f"{kind} file identity differs: {rel}")
                 facts = os.fstat(handle.fileno())
             key = str(path).casefold()
@@ -157,3 +186,22 @@ class HeldInventory:
         current = Path(path).stat()
         require((current.st_dev, current.st_ino) == result[3], f"live origin inode changed: {path}")
         return result[:3]
+
+    def matched_source_files(self, root, files):
+        """Return only exact live source identities protected by our open handles."""
+        require(self.live and self.owner_pid == os.getpid(), "source custody is closed or foreign")
+        root = Path(root).resolve(strict=True)
+        matched = set()
+        for rel, digest in files.items():
+            relative = Path(rel)
+            require(not relative.is_absolute() and ".." not in relative.parts
+                    and relative.as_posix() == rel, "invalid locked source path")
+            path = root / relative
+            entry = self.bound.get(str(path).casefold())
+            if entry is None:
+                continue
+            kind, actual_rel, identity = self.identify(path)
+            require(kind == "source" and actual_rel == rel and identity[1] == digest,
+                    f"held source identity differs: {rel}")
+            matched.add(rel)
+        return matched

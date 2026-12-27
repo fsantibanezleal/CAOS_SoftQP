@@ -29,13 +29,8 @@ def _approval(tmp_path, *, reviewer="independent-fixture-reviewer", implementer=
     gov.mkdir()
     context, docs, _ = PROVIDER["build"](root)
     commit = subprocess.check_output(["git", "-C", str(source_root), "rev-parse", "HEAD"], text=True).strip()
-    filenames = (
-        "data-pipeline/pipeline/learned_comparison/authority.py",
-        "data-pipeline/pipeline/learned_comparison/contracts.py",
-        "data-pipeline/pipeline/learned_comparison/stream_inputs.py",
-        "data-pipeline/pipeline/learned_comparison/generator.py",
-    )
-    source_bytes = (source_root / filenames[-1]).read_bytes()
+    filenames = sorted(a._REQUIRED_FILES)
+    source_bytes = (source_root / a._GENERATOR).read_bytes()
     lock = {"schema": "softqp.r4.source-lock/1", "product_commit": commit, "engine_commit": commit,
             "files": {name: c.digest((source_root / name).read_bytes()) for name in filenames}}
     payload = deepcopy(docs["protocol"]["payload"])
