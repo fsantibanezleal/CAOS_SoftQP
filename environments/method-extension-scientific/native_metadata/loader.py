@@ -85,7 +85,9 @@ def abi_record():
     return {"id": ABI, "version": 2, "execution": "bounded-eight-worker-exact-namespace/1", "magic": MAGIC, "pointer_bits": 64,
             "entry_bytes": 80, "entry_offsets": offsets, "request_bytes": 96, "result_bytes": 80,
             "directory_bytes": 32, "namespace_entry_bytes": 40, "name_encoding": "utf-16-le-strict",
-            "function": "int32 __cdecl softqp_metadata_census_v2(const RequestV2*, ResultV2*)"}
+            "function": "int32 __cdecl softqp_metadata_census_v2(const RequestV2*, ResultV2*)",
+            "parallel_function": "int32 __cdecl softqp_metadata_parallel_census_v2(const RequestV2*, ResultV2*)",
+            "comparison_function": "int32 __cdecl softqp_metadata_compare_v2(const RequestV2*, const uint8*, uint64, ResultV2*)"}
 
 
 @lru_cache(maxsize=1)
@@ -636,6 +638,7 @@ class Census:
             encoded = []
             count = name_bytes = directories = 0
             for i, row in enumerate(rows):
+                require(type(row.handle) is int and 0 < row.handle < 2**64, "native handle is invalid")
                 require(type(row.directory) is bool and type(row.size) is int and 0 <= row.size <= 8 * 2**30,
                         "native expected object type or EOF invalid")
                 volume, identity = row.identity
@@ -647,14 +650,18 @@ class Census:
                     directories += 1
                     folded = set()
                     for name, (file_id, eof, attrs) in namespaces[row.path].items():
-                        require(type(name) is str and name not in (".", "..") and name.casefold() not in folded
-                                and not attrs & 0x400 and type(file_id) is int and 0 <= file_id < 2**64,
+                        require(type(name) is str and 0 < len(name) <= 255 and name not in (".", "..")
+                                and name.casefold() not in folded and type(attrs) is int and 0 <= attrs < 2**32
+                                and not attrs & 0x400 and type(file_id) is int and 0 <= file_id < 2**64
+                                and type(eof) is int and 0 <= eof <= 8 * 2**30,
                                 "native expected namespace alias or identity differs")
-                        folded.add(name.casefold())
                         raw = _expected_name(name, file_id, eof, attrs)
-                        encoded.append(struct.pack("<Q", i) + raw)
                         count += 1
                         name_bytes += len(raw) - 24
+                        require(count + 16 <= MAX_OBJECTS and name_bytes + 4096 <= MAX_NAME_BYTES,
+                                "native expected namespace exceeds bound")
+                        folded.add(name.casefold())
+                        encoded.append(struct.pack("<Q", i) + raw)
             require(count <= MAX_OBJECTS and name_bytes <= MAX_NAME_BYTES, "native expected namespace exceeds bound")
             expected = b"".join(encoded)
             d = (Directory * directories)()
