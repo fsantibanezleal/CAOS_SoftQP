@@ -47,6 +47,8 @@ def worker_arguments(arguments):
     for item in iterator:
         if item in ("--expected-supervisor-source-sha256", "--expected-supervisor-commit"):
             next(iterator)
+        elif item.startswith(("--expected-supervisor-source-sha256=", "--expected-supervisor-commit=")):
+            continue
         else:
             forwarded.append(item)
     return forwarded

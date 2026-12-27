@@ -37,6 +37,7 @@ def test_recovery_arguments_are_not_forwarded_to_historical_worker():
                                / "environments/method-extension-scientific/supervisor_recovery.py"))
     args = ["--campaign", "--expected-supervisor-commit", "commit", "--profile", "profile",
             "--expected-supervisor-source-sha256", "digest", "--expected-profile-sha256", "profile-digest"]
+    args += ["--expected-supervisor-commit=commit", "--expected-supervisor-source-sha256=digest"]
     assert scope["worker_arguments"](args) == [
         "--campaign", "--profile", "profile", "--expected-profile-sha256", "profile-digest"]
 
