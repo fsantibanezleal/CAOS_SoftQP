@@ -2,10 +2,21 @@
 
 import hashlib
 import json
+import sys
+from types import ModuleType
 
 import pytest
 
 from pipeline.learned_comparison import authority as a, contracts as c
+
+
+def test_wrapper_resolution_follows_search_path_even_with_loaded_alias(tmp_path, monkeypatch):
+    wrapper = tmp_path / "piqp/__init__.py"
+    wrapper.parent.mkdir()
+    wrapper.write_text("# shadow\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setitem(sys.modules, "piqp", ModuleType("piqp"))
+    assert a._piqp_wrapper_spec().origin == str(wrapper)
 
 
 def test_native_alias_requires_pinned_owned_bytes(tmp_path):

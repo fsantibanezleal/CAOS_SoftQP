@@ -284,6 +284,11 @@ def _verify_piqp_native(origin, prefix, profile_root, manifest_sha256):
     c.ensure(len(native) == size, "active PIQP native size differs")
 
 
+def _piqp_wrapper_spec():
+    # Follow the active search path without accepting the post-import module alias.
+    return PathFinder.find_spec("piqp", sys.path)
+
+
 def _runtime(runtime, trust, dependency_lock_sha256, *, full=False):
     _shape(runtime, {"schema", "decision", "dependency_lock_sha256", "python_version",
                      "python_sha256", "packages", "worker_count", "profile", "profile_sha256",
@@ -310,8 +315,8 @@ def _runtime(runtime, trust, dependency_lock_sha256, *, full=False):
                  "I1 distribution-to-module identity differs")
         # PIQP replaces its package's __spec__ with the selected native module
         # after import. Resolve the installed wrapper independently of sys.modules.
-        spec = (PathFinder.find_spec(entry["module"], [str(Path(sys.prefix) / "Lib/site-packages")])
-                if name == "piqp" and not trust.fixture_only else util.find_spec(entry["module"]))
+        spec = (_piqp_wrapper_spec() if name == "piqp" and not trust.fixture_only
+                else util.find_spec(entry["module"]))
         c.ensure(spec is not None and spec.origin is not None and metadata.version(name) == entry["version"]
                  and c.digest(Path(spec.origin).read_bytes()) == entry["sha256"],
                  f"active I1 runtime package differs: {name}")
