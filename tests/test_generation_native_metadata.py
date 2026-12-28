@@ -44,6 +44,12 @@ def test_native_expected_entry_cache_preserves_exact_wire_bytes(loader):
         assert loader._expected_entry(parent, name, file_id, eof, attrs) == expected
         assert loader._expected_entry(parent, name, file_id, eof, attrs) == expected
     assert loader._expected_entry.cache_info().hits == 3
+    original = (0, "source.json", 17, 128, 32)
+    for index, replacement in enumerate((1, "other.json", 18, 129, 16)):
+        changed = list(original)
+        changed[index] = replacement
+        assert loader._expected_entry(*changed) != loader._expected_entry(*original)
+    assert loader._expected_entry.cache_info().maxsize == 100000
     loader._expected_entry.cache_clear()
 
 

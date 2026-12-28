@@ -20,7 +20,7 @@ The cache holds no filesystem authority or observations. Fresh source and
 publication checks remain mandatory.
 
 The 907 run completed 466 timed slots, with median worker duration 3.328 seconds,
-95th percentile 4.172 seconds and maximum 9.766 seconds. The failed slot has no
+linear 95th percentile 4.18325 seconds and maximum 9.766 seconds. The failed slot has no
 valid completion duration. Its wall-clock file timestamps cannot establish
 deadline compliance. Excluded controls must measure the revised implementation
 under representative namespace load before scientific registration. Their
