@@ -835,7 +835,7 @@ def write_stream_artifact(document, relative, context, *, _storage_transaction=N
             checksum = c.digest(raw)
             from . import generation_budget as storage
             budget = storage.active()
-            if getattr(budget, "policy_version", None) in (3, 4, 5):
+            if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
                 budget._require_tx(_storage_transaction)
                 _storage_transaction.validate(target, raw, "link")
             try:

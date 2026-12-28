@@ -286,7 +286,8 @@ def _frontier_transition(previous,raw):
 class GenerationBudget3:
     """Incremental owned writes plus complete admission/scientific-state barriers."""
     policy_version=3
-    def __init__(self,roots,*,output,protected,frontier=None,limit=LIMIT,frontier_inplace=False,direct_output=False):
+    def __init__(self,roots,*,output,protected,frontier=None,limit=LIMIT,frontier_inplace=False,direct_output=False,
+                 sharded_journal=False):
         c.ensure(type(limit) is int and 0<limit<=LIMIT,'invalid generation artifact cap')
         raw=tuple(Path(p) for p in roots)
         forbidden=tuple(Path(p) for p in protected)
@@ -307,7 +308,9 @@ class GenerationBudget3:
                  'invalid generation frontier mode')
         c.ensure(type(direct_output) is bool and (not direct_output or frontier_inplace),
                  'direct output requires held frontier custody')
-        self.policy_version=5 if direct_output else 4 if frontier_inplace else 3
+        c.ensure(type(sharded_journal) is bool and (not sharded_journal or direct_output),
+                 'sharded journal requires direct output')
+        self.policy_version=6 if sharded_journal else 5 if direct_output else 4 if frontier_inplace else 3
         self.limit=limit
         self.high_water=0
         self.total=0
@@ -635,7 +638,7 @@ class GenerationBudget3:
             self._healthy()
             c.ensure(self.admitted,'generation storage requires explicit scope admission')
             c.ensure(type(size) is int and size>=0 and type(expected_sha256) is str and len(expected_sha256)==64,'generation requires exact intended payload SHA')
-            c.ensure(publication in ('move','link') or (publication=='direct' and self.policy_version==5),
+            c.ensure(publication in ('move','link') or (publication=='direct' and self.policy_version>=5),
                      'unknown generation publication primitive')
             target=Path(path)
             self._parent(target)
@@ -946,6 +949,19 @@ class DirectoryTransaction:
         row=self.b._open(self.target,True)
         c.ensure(row.identity==self.identity and not self.b.namespaces[self.target],'generation moved directory physical identity differs')
         self.b._refresh(self.target.parent,{self.target.name:self.identity},removed=(self.pending.name,))
+        self.finished=True
+
+    @_guarded_hook
+    def directed(self):
+        self.b._healthy()
+        c.ensure(self.b.policy_version>=6 and self.pending==self.target and self.handle is not None
+                 and self.b.native.ident(self.handle)==self.identity and not self.b.native.namespace(self.handle),
+                 'generation direct directory identity changed')
+        self.close()
+        row=self.b._open(self.target,True)
+        c.ensure(row.identity==self.identity and not self.b.namespaces[self.target],
+                 'generation direct directory physical identity differs')
+        self.b._refresh(self.target.parent,{self.target.name:self.identity})
         self.finished=True
     def close(self):
         if self.handle is not None:

@@ -759,3 +759,59 @@ def test_direct_output_boundary_failure_never_redraws(tmp_path, monkeypatch, bou
         fixture.run()
     assert fixture.draws == [0]
     assert all(b.opened_count == b.closed_count for b in fixture.budgets)
+
+
+def test_sharded_direct_journal_reuses_ready_row_without_redraw(tmp_path, monkeypatch):
+    import sys
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True, sharded_journal=True))
+    slots = (g.SourceSlot("N01", 0, "train", 0), g.SourceSlot("N12", 5, "train", 0))
+    fixture = campaign_fixture(tmp_path, slots=slots, frontier_inplace=True)
+    result = fixture.run()
+    journal = fixture.root / ".generation"
+    bucket = journal / "bucket-000"
+    assert result["complete"] and fixture.draws == [0, 1]
+    assert (bucket / "00000.json").is_file()
+    assert (bucket / "00001.json").is_file()
+    assert not list(bucket.glob("attempt-*/ready.json"))
+    assert not list(bucket.glob("attempt-*/publish.json"))
+    assert fixture.run() == result and fixture.draws == [0, 1]
+    assert all(b.opened_count == b.closed_count for b in fixture.budgets)
+    monkeypatch.setattr(g.storage, "active", lambda: fixture.budgets[-1])
+    assert g._campaign_row(journal, 64) == journal / "bucket-001" / "00064.json"
+
+
+def test_sharded_journal_rejects_foreign_bucket_and_interruption(tmp_path, monkeypatch):
+    import sys
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True, sharded_journal=True))
+    fixture = campaign_fixture(tmp_path, frontier_inplace=True)
+    write = g._write_private_stage
+
+    def interrupted(*args, **kwargs):
+        write(*args, **kwargs)
+        raise OSError("excluded sharded interruption")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(g, "_write_private_stage", interrupted)
+        with pytest.raises(OSError, match="excluded sharded interruption"):
+            fixture.run()
+    assert fixture.draws == [0]
+    with pytest.raises(c.ContractError, match="redraw refused"):
+        fixture.run()
+    assert fixture.draws == [0]
+
+
+def test_sharded_journal_rejects_foreign_bucket(tmp_path, monkeypatch):
+    import sys
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True, sharded_journal=True))
+    fixture = campaign_fixture(tmp_path, frontier_inplace=True)
+    fixture.run()
+    (fixture.root / ".generation" / "bucket-999").mkdir()
+    with pytest.raises(c.ContractError, match="unauthorized bucket"):
+        fixture.run()
+    assert fixture.draws == [0]

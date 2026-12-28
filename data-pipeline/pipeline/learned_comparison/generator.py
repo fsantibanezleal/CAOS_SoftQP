@@ -965,7 +965,7 @@ def _write_private_stage(document, relative, context, scope):
     c.ensure(not target.exists() and target.suffix == ".json", "private stage target already exists")
     raw = c.canonical_bytes(document)
     checksum = c.digest(raw)
-    if budget.policy_version == 5:
+    if budget.policy_version >= 5:
         with storage.writing(target, len(raw), expected_sha256=checksum, publication="direct") as transaction:
             with target.open("x+b") as handle:
                 transaction.created(target, handle)
@@ -1041,7 +1041,7 @@ def _write_unit(unit, *, context, protocol_ref, directory, private_stage=False):
 
 
 _CAMPAIGN_REQUEST = "softqp.r4.generate-campaign-request/1"
-_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/5"
+_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/6"
 _CAMPAIGN_PLAN = "softqp.r4.generate-campaign-plan/1"
 _CAMPAIGN_FRONTIER = "softqp.r4.generate-campaign-frontier/1"
 _CAMPAIGN_ROW = "softqp.r4.generate-campaign-row/1"
@@ -1064,7 +1064,7 @@ def _storage_budget(policy, context, frontier=None):
         policy["artifact_roots"], output=context.root, frontier=frontier,
         protected=(*context.forbidden_roots, Path(sys.prefix), Path(sys.base_prefix), runtime,
                    Path(policy["supervisor_root"])),
-        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE, frontier_inplace=True, direct_output=True,
+        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE, frontier_inplace=True, direct_output=True, sharded_journal=True,
     )
 
 
@@ -1144,7 +1144,7 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
     budget = storage.active()
     frontier = budget is not None and path == budget.frontier
     pending_path = budget.pending_frontier if frontier else None
-    if getattr(budget, "policy_version", None) in (3, 4, 5):
+    if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
         budget._require_tx(transaction)
     if transaction is not None:
         transaction.validate(path, raw, "move")
@@ -1181,7 +1181,12 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
 def _durable_directory(path):
     c._refuse_reparse(path)
     budget = storage.active()
-    if getattr(budget, "policy_version", None) in (3, 4, 5):
+    if getattr(budget, "policy_version", 0) >= 6:
+        with budget.directory(path) as transaction:
+            path.mkdir()
+            transaction.created(path)
+            transaction.directed()
+    elif getattr(budget, "policy_version", None) in (3, 4, 5, 6):
         with budget.directory(path) as transaction:
             pending = Path(tempfile.mkdtemp(dir=path.parent, prefix=".pending-dir-"))
             transaction.created(pending)
@@ -1303,7 +1308,7 @@ def _check_campaign_result(context, protocol_ref, slot, entry, result):
 
 def _storage_check(reason):
     budget = storage.active()
-    if getattr(budget, "policy_version", None) in (3, 4, 5):
+    if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
         budget.check(reason)
 
 
@@ -1318,7 +1323,7 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *
     budget = storage.active()
     if type(budget) is GenerationBudget3:
         budget._require_live()
-        expected_stage = (budget.output if budget.policy_version == 5 else
+        expected_stage = (budget.output if budget.policy_version >= 5 else
                           budget.output / ".generation" / f"attempt-{ordinal:05d}" / "artifacts")
         c.ensure(type(ordinal) is int and ordinal >= 0 and stage == expected_stage
                  and entry["slot"] == dict(zip(_SLOT_KEYS, _slot_key(slot), strict=True)),
@@ -1326,7 +1331,7 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *
     protocol_raw = i1._read(context.root, protocol_ref["path"], protocol_ref["sha256"])
     protocol_parts = c._relative_parts(protocol_ref["path"])
     protocol_parent = _directory_chain(stage, protocol_parts[:-1])
-    if type(budget) is GenerationBudget3 and budget.policy_version == 5:
+    if type(budget) is GenerationBudget3 and budget.policy_version >= 5:
         c.ensure(_campaign_file(protocol_parent / protocol_parts[-1]) == protocol_raw,
                  "direct output protocol differs")
     else:
@@ -1377,7 +1382,7 @@ def _read_published_exact(root, ref):
 def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result, *, fresh_stage=False,
                            stage_proof=None):
     budget = storage.active()
-    direct = type(budget) is GenerationBudget3 and budget.policy_version == 5
+    direct = type(budget) is GenerationBudget3 and budget.policy_version >= 5
     c.ensure(not direct or stage == context.root, "direct output stage differs")
     proof = _STAGE_PROOFS.pop(stage_proof, None) if type(stage_proof) is _StageProof else None
     verified = (fresh_stage and type(budget) is GenerationBudget3 and proof is not None
@@ -1394,7 +1399,9 @@ def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, r
     marker = attempt / "publish.json"
     target_dir = context.root / slot.source_id
     mark = c.canonical_bytes({"result_sha256": _digest(result)})
-    if marker.exists():
+    if _journal_sharded():
+        c.ensure(direct and attempt.is_dir(), "sharded publication requires direct output custody")
+    elif marker.exists():
         c.ensure(_campaign_file(marker) == mark, "campaign publication ownership differs")
     else:
         c._refuse_reparse(target_dir)
@@ -1437,14 +1444,22 @@ def _release_committed_stage(stage, protocol_ref, result):
         for path in paths:
             path.unlink()
     for path in sorted(parents, key=lambda parent: len(parent.parts), reverse=True):
-        if getattr(budget, "policy_version", None) in (3, 4, 5):
+        if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
             budget.remove_directory(path)
         else:
             path.rmdir()
 
 
+def _journal_sharded():
+    return getattr(storage.active(), "policy_version", 0) >= 6
+
+
+def _campaign_bucket(journal, ordinal):
+    return journal / f"bucket-{ordinal // 64:03d}" if _journal_sharded() else journal
+
+
 def _campaign_row(journal, ordinal):
-    return journal / f"{ordinal:05d}.json"
+    return _campaign_bucket(journal, ordinal) / f"{ordinal:05d}.json"
 
 
 def _read_committed_row(context, protocol_ref, journal, plan_sha256, predecessor, ordinal, slot, entry):
@@ -1512,17 +1527,31 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
     if journal.exists():
         c.ensure(_campaign_file(journal / "plan.json") == journal_identity, "campaign journal plan owner differs")
         known_ordinals = range(min(start + 1, len(slots)))
-        known = {"plan.json", *(name for ordinal in known_ordinals
-                                for name in (f"{ordinal:05d}.json", f"attempt-{ordinal:05d}"))}
-        c.ensure(all(path.name in known for path in journal.iterdir()),
-                 "campaign journal contains an unauthorized successor or path")
+        if _journal_sharded():
+            buckets = {_campaign_bucket(journal, ordinal) for ordinal in known_ordinals}
+            c.ensure(all(path == journal / "plan.json" or path in buckets for path in journal.iterdir()),
+                     "campaign journal contains an unauthorized bucket")
+            for bucket in buckets:
+                known = {name for ordinal in known_ordinals if _campaign_bucket(journal, ordinal) == bucket
+                         for name in (f"{ordinal:05d}.json", f"attempt-{ordinal:05d}")}
+                if bucket.exists():
+                    c._refuse_reparse(bucket)
+                    c.ensure(all(path.name in known for path in bucket.iterdir()),
+                             "campaign bucket contains an unauthorized successor or path")
+        else:
+            known = {"plan.json", *(name for ordinal in known_ordinals
+                                    for name in (f"{ordinal:05d}.json", f"attempt-{ordinal:05d}"))}
+            c.ensure(all(path.name in known for path in journal.iterdir()),
+                     "campaign journal contains an unauthorized successor or path")
     for ordinal in range(start, end):
         check_time()
         slot, entry = slots[ordinal], entries[ordinal]
         row_path = _campaign_row(journal, ordinal)
-        attempt = journal / f"attempt-{ordinal:05d}"
-        direct = type(storage.active()) is GenerationBudget3 and storage.active().policy_version == 5
-        stage, ready = (context.root if direct else attempt / "artifacts"), attempt / "ready.json"
+        bucket = _campaign_bucket(journal, ordinal)
+        attempt = bucket / f"attempt-{ordinal:05d}"
+        direct = type(storage.active()) is GenerationBudget3 and storage.active().policy_version >= 5
+        stage = context.root if direct else attempt / "artifacts"
+        ready = row_path if _journal_sharded() else attempt / "ready.json"
         intent = c.canonical_bytes({
             "plan_sha256": plan_sha256, "ordinal": ordinal, "predecessor": predecessor, **entry,
         })
@@ -1546,12 +1575,21 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 ready_raw = _campaign_file(ready)
                 c.ensure(c.digest(ready_raw) == in_flight["ready_sha256"],
                          "staged campaign bytes differ from independently anchored attempt")
-                result = _json(ready_raw)
+                if _journal_sharded():
+                    ready_row = _shape(_json(ready_raw), {"schema", "plan_sha256", "ordinal", "predecessor", "result"},
+                                       "invalid campaign ready record")
+                    c.ensure((ready_row["schema"], ready_row["plan_sha256"], ready_row["ordinal"], ready_row["predecessor"])
+                             == (_CAMPAIGN_ROW, plan_sha256, ordinal, predecessor), "campaign ready chain differs")
+                    result = ready_row["result"]
+                else:
+                    result = _json(ready_raw)
             else:
                 c._refuse_reparse(context.root / slot.source_id)
                 c.ensure(in_flight is None and not (context.root / slot.source_id).exists()
                          and not row_path.exists(),
                          "campaign source output has no authorized attempt")
+                if _journal_sharded() and not bucket.exists():
+                    _durable_directory(bucket)
                 _durable_directory(attempt)
                 _durable_write(attempt / "intent.json", intent)
                 in_flight = {"ordinal": ordinal, "intent_sha256": c.digest(intent), "ready_sha256": None}
@@ -1564,7 +1602,10 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                     _arm_invocation(invocation,attempt/"intent.json",intent,raw)
                 result, stage_proof = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, ordinal=ordinal)
                 fresh_stage = True
-                ready_raw = c.canonical_bytes(result)
+                ready_raw = c.canonical_bytes({
+                    "schema": _CAMPAIGN_ROW, "plan_sha256": plan_sha256, "ordinal": ordinal,
+                    "predecessor": predecessor, "result": result,
+                } if _journal_sharded() else result)
                 _storage_check("pre-ready-publication")
                 _durable_write(ready, ready_raw)
                 check_time()
@@ -1574,13 +1615,16 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             check_time()
             check_active()
             _storage_check("pre-publication")
-            c.ensure(in_flight is not None and in_flight["ready_sha256"] == _digest(result),
+            ready_identity = (_digest({"schema": _CAMPAIGN_ROW, "plan_sha256": plan_sha256,
+                                       "ordinal": ordinal, "predecessor": predecessor, "result": result})
+                              if _journal_sharded() else _digest(result))
+            c.ensure(in_flight is not None and in_flight["ready_sha256"] == ready_identity,
                      "publication lacks the exact anchored ready result")
             _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result,
                                    fresh_stage=fresh_stage, stage_proof=stage_proof)
             check_time()
             check_active()
-            c.ensure(in_flight["ready_sha256"] == _digest(result),
+            c.ensure(in_flight["ready_sha256"] == ready_identity,
                      "verified campaign result changed during publication")
             completion = c.canonical_bytes({
                 "schema": _CAMPAIGN_ROW, "plan_sha256": plan_sha256,
