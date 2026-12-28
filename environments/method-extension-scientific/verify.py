@@ -335,6 +335,23 @@ def export_bounds(args, launch):
     return remaining, policy
 
 
+def seal_export_terminal(path, raw, deadline, *, clock=time.monotonic):
+    """Publish only after a durable write and retire a late publication."""
+    pending = path.with_name(path.name + ".pending")
+    with pending.open("xb") as handle:
+        handle.write(raw)
+        handle.flush()
+        os.fsync(handle.fileno())
+    owner = pending.stat()
+    require(clock() < deadline, "export terminal staging exceeded its budget")
+    pending.rename(path)
+    if clock() >= deadline:
+        require(os.path.samestat(owner, path.stat()) and not pending.exists(),
+                "late export terminal identity differs")
+        path.rename(pending)
+        raise TimeoutError("export terminal publication exceeded its budget")
+
+
 def write_marker(root, name, data):
     staged = root / (name + ".pending")
     raw = json.dumps(data, allow_nan=False, sort_keys=True).encode()
@@ -1635,8 +1652,9 @@ def supervise(args):
     pack_export = getattr(args, "pack_export", False)
     export_scope = export_bounds(args, launch) if pack_export else None
     if export_scope:
-        require(not args.run.is_relative_to(Path(export_scope[1]["output_root"])),
-                "export supervisor must be outside the product output")
+        roots = [Path(p).resolve(strict=True) for p in export_scope[1]["artifact_roots"]]
+        require(not any(args.run.is_relative_to(root) or root.is_relative_to(args.run) for root in roots),
+                "export supervisor must be outside accounted artifact roots")
     generation_policy = generation_storage_scope(args, launch)
     require(sum((args.learning, args.campaign, pack_export, args.native, args.native_fixture,
                  args.heldout, args.heldout_fixture or args.candidate or args.candidate_recover)) <= 1
@@ -1939,11 +1957,8 @@ def supervise(args):
             "export_supervisor_root": str(args.run), "export_supervisor_sha256": sha256(raw_receipt).hexdigest(),
         }
         terminal_raw = (json.dumps(terminal, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
-        with (Path(terminal["source_root"]) / "pack-export-terminal.json").open("xb") as handle:
-            handle.write(terminal_raw)
-            handle.flush()
-            os.fsync(handle.fileno())
-        require(time.monotonic() - start < export_scope[0], "export terminal sealing exceeded its budget")
+        seal_export_terminal(Path(terminal["source_root"]) / "pack-export-terminal.json",
+                             terminal_raw, start + export_scope[0])
         result["terminal_sha256"] = sha256(terminal_raw).hexdigest()
     print(json.dumps({key: result[key] for key in ("status", "total_seconds", "profile_sha256", "terminal_sha256")
                       if key in result}))

@@ -45,6 +45,15 @@ def test_export_supervisor_requires_exact_timed_campaign(tmp_path):
         VERIFY["export_bounds"](args, launch)
 
 
+def test_late_export_terminal_is_retained_without_publication(tmp_path):
+    times = iter((0, 2))
+    terminal = tmp_path / "terminal.json"
+    with pytest.raises(TimeoutError, match="publication"):
+        VERIFY["seal_export_terminal"](terminal, b"terminal", 1, clock=lambda: next(times))
+    assert not terminal.exists()
+    assert (tmp_path / "terminal.json.pending").read_bytes() == b"terminal"
+
+
 def test_learning_launch_binds_profile_roles_and_one_workspace(tmp_path):
     encode, digest, scope = (LEARNING[key] for key in ("encode", "digest", "learning_scope"))
     request = dict(schema="softqp.r4.learning-request/1", operation="train-model", method="learned_daqp",
