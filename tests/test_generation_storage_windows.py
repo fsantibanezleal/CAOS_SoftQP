@@ -761,6 +761,29 @@ def test_direct_output_boundary_failure_never_redraws(tmp_path, monkeypatch, bou
     assert all(b.opened_count == b.closed_count for b in fixture.budgets)
 
 
+def test_direct_ready_without_frontier_anchor_never_redraws(tmp_path, monkeypatch):
+    import sys
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True,
+                                                 sharded_journal=True, packed_output=True))
+    fixture = campaign_fixture(tmp_path, slots=(g.SourceSlot("N01", 0, "train", 0),), frontier_inplace=True)
+    write = g._write_campaign_ready
+    def interrupted(path, raw):
+        write(path, raw)
+        raise OSError("excluded interruption before anchor")
+    with monkeypatch.context() as patch:
+        patch.setattr(g, "_write_campaign_ready", interrupted)
+        with pytest.raises(OSError, match="before anchor"):
+            fixture.run()
+    assert fixture.draws == [0]
+    assert (fixture.root / ".generation/bucket-000/00000.json").is_file()
+    assert c.strict_loads(fixture.frontier.read_bytes())["attempt"]["ready_sha256"] is None
+    with pytest.raises(c.ContractError, match="redraw refused"):
+        fixture.run()
+    assert fixture.draws == [0]
+
+
 def test_sharded_direct_journal_reuses_ready_row_without_redraw(tmp_path, monkeypatch):
     import sys
     original = GenerationBudget3

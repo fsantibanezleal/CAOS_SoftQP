@@ -32,7 +32,8 @@ from . import generation_validation_cache as _pure_cache
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "docs/contracts/schemas"
 DESIGN_MANIFEST_SHA256 = "e098010809f8b4cbb57f04e70279bf0b3f4aa90994be8a1ae022bbb52a4c7fb0"
-SOURCE_ENTROPY_PREFIX = (20261105, 914)
+SOURCE_ENTROPY_PREFIX = (20261105, 915)
+_FAILED_914_MANIFEST = "2de6c0a02079311c735cd089b775f7a2e49cf7f714358f34e7cda8082b590ddb"
 _FAILED_913_MANIFEST = "8d60022f67010d370729d90880898df9e5639080b52121ac55883444bd4ca47b"
 _FAILED_906_MANIFEST = "8c3a858d4ead2f65d4adb79f165bd9ad44c3df72efe84ee0515a9135e0b07870"
 _FAILED_907_MANIFEST = "966839bd914c83bddd9befa434da4d8c1d3774fb5850140958f83fd0e798232e"
@@ -1490,6 +1491,7 @@ def _protocol(payload, context, document):
         old.add(_FAILED_911_MANIFEST)
         old.add(_FAILED_912_MANIFEST)
         old.add(_FAILED_913_MANIFEST)
+        old.add(_FAILED_914_MANIFEST)
     ensure(
         set(payload["old_exclusions"]) == old and len(payload["old_exclusions"]) == len(old),
         "historical exclusion identity",

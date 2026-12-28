@@ -1146,6 +1146,23 @@ def _durable_write(path, raw, *, overwrite=False):
         _durable_write_bytes(path, raw, overwrite=overwrite, transaction=transaction)
 
 
+def _write_campaign_ready(path, raw):
+    """Publish a new packed journal row without a write-through rename."""
+    budget = storage.active()
+    if getattr(budget, "policy_version", 0) < 7:
+        return _durable_write(path, raw)
+    c.ensure(path.is_relative_to(budget.output / ".generation") and path.suffix == ".json",
+             "packed ready row outside generation journal")
+    with storage.writing(path, len(raw), expected_sha256=c.digest(raw), publication="direct") as transaction:
+        with path.open("x+b") as handle:
+            transaction.created(path, handle)
+            c.ensure(handle.write(raw) == len(raw), "generation ready write was partial")
+            handle.flush()
+            os.fsync(handle.fileno())
+            transaction.flushed(handle)
+        transaction.directed()
+
+
 def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
     c._refuse_reparse(path)
     budget = storage.active()
@@ -1688,7 +1705,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                     "predecessor": predecessor, "result": result,
                 } if _journal_sharded() else result)
                 _storage_check("pre-ready-publication")
-                _durable_write(ready, ready_raw)
+                _write_campaign_ready(ready, ready_raw)
                 check_time()
                 check_active()
                 in_flight["ready_sha256"] = c.digest(ready_raw)
