@@ -30,6 +30,8 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_learned_contracts.py", "test_stream_inputs.py", "test_phase_inputs.py",
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py"))
+COMMITTED_DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
+                            for version in (904, 905, 906, 907))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
@@ -182,7 +184,7 @@ def verify_committed_source(args, stamp, manifest):
     require(type(commit) is str and re.fullmatch("[0-9a-f]{40}", commit), "explicit committed source SHA required")
     require({"committed_source_sha256", "committed_git_manifest_sha256"} <= stamp.keys(),
             "committed source proof is absent")
-    scopes = COMMITTED_PREFIXES + COMMITTED_SUPPORT + COMMITTED_GUARDS
+    scopes = COMMITTED_PREFIXES + COMMITTED_SUPPORT + COMMITTED_DOCUMENTS + COMMITTED_GUARDS
     def git(*arguments, input_bytes=None):
         result = subprocess.run(["git", "--no-replace-objects", "-C", str(args.source), *arguments], input=input_bytes,
                                 capture_output=True, check=False, timeout=30)
@@ -210,7 +212,8 @@ def verify_committed_source(args, stamp, manifest):
         folded.add(name.casefold())
         rows[name] = dict(mode=mode, blob=blob)
     require(all(any(name.startswith(prefix + "/") for name in rows) for prefix in COMMITTED_PREFIXES)
-            and set(COMMITTED_SUPPORT + COMMITTED_GUARDS) <= rows.keys(), "committed Git source scope incomplete")
+            and set(COMMITTED_SUPPORT + COMMITTED_DOCUMENTS + COMMITTED_GUARDS) <= rows.keys(),
+            "committed Git source scope incomplete")
     identifiers = [row["blob"] for row in rows.values()]
     data = git("cat-file", "--batch", input_bytes=("\n".join(identifiers) + "\n").encode())
     offset = 0

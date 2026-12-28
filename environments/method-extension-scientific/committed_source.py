@@ -17,6 +17,8 @@ SUPPORT = tuple("tests/" + name for name in (
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py",
 ))
+DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
+                  for version in (904, 905, 906, 907))
 GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py",
@@ -24,7 +26,7 @@ GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "environments/method-extension-scientific/native_metadata/" + name
     for name in ("scan.c", "scan.h", "build.py", "loader.py")
 )
-SCOPES = PREFIXES + SUPPORT + GUARDS
+SCOPES = PREFIXES + SUPPORT + DOCUMENTS + GUARDS
 
 
 def need(condition, reason):
@@ -102,7 +104,7 @@ def admitted_checkout(root, commit):
          "committed source scope is dirty or contains untracked files")
     rows = tree_records(git(root, "ls-tree", "-rz", "--full-tree", commit, "--", *SCOPES))
     need(all(any(name.startswith(prefix + "/") for name in rows) for prefix in PREFIXES)
-         and set(SUPPORT + GUARDS) <= rows.keys(), "committed source scope incomplete")
+         and set(SUPPORT + DOCUMENTS + GUARDS) <= rows.keys(), "committed source scope incomplete")
     blobs = object_bytes(root, rows)
     for name, row in rows.items():
         raw = safe_file(root, name).read_bytes()
