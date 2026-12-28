@@ -1725,6 +1725,7 @@ def supervise(args):
         heldout_limit = 86400
     campaign = campaign_bounds(args, launch) if args.campaign else None
     campaign_terminals = []
+    campaign_observations = []
     protected = (args.source, args.profile, args.python.parents[1], args.base_python.parent, args.tools)
     require(not any(args.run.is_relative_to(root) for root in protected if root is not None),
             "qualification scratch is inside a protected input root")
@@ -1852,7 +1853,9 @@ def supervise(args):
                                     audit=supervisor_audit)
                                 from hashlib import sha256
                                 terminal_raw = json.dumps(ended, allow_nan=False, sort_keys=True).encode()
-                                campaign_terminals.append(sha256(terminal_raw).hexdigest())
+                                terminal_sha = sha256(terminal_raw).hexdigest()
+                                campaign_terminals.append(terminal_sha)
+                                campaign_observations.append([slot_started, observed_ns, terminal_sha])
                                 slot += 1
                                 slot_started = None
                             else:
@@ -1933,6 +1936,7 @@ def supervise(args):
                 "plan_sha256": policy["plan"]["sha256"], "output_root": policy["output_root"],
                 "supervisor_root": str(args.run), "first": campaign[0], "end": campaign[1],
                 "frontier_sha256": sha256(frontier_raw).hexdigest(),
+                "slot_observations": campaign_observations,
                 "terminal_inventory_sha256": sha256(json.dumps(
                     campaign_terminals, separators=(",", ":")).encode()).hexdigest(),
             }

@@ -156,6 +156,25 @@ def test_slot_ack_allows_bounded_boundary_work(tmp_path, monkeypatch):
         V["read_slot_ack"](marker, limit=10)
 
 
+def test_export_checks_supervisor_timing_inventory_and_bounds():
+    from pipeline.learned_comparison import contracts as c, pack_export as export
+
+    terminals = ["a" * 64, "b" * 64]
+    campaign = {"slot_observations": [[1, 10, terminals[0]], [11, 20, terminals[1]]],
+                "terminal_inventory_sha256": c.digest(json.dumps(terminals, separators=(",", ":")).encode())}
+    export.verify_slot_observations(campaign, 2)
+    for rows in ([], [[1, 30 * 10**9 + 1, terminals[0]], [11, 20, terminals[1]]],
+                 [[1, 10, terminals[0]], [9, 20, terminals[1]]],
+                 [[1, 10, "c" * 64], [11, 20, terminals[1]]],
+                 [[True, 10, terminals[0]], [11, 20, terminals[1]]]):
+        with pytest.raises(ValueError):
+            export.verify_slot_observations({**campaign, "slot_observations": rows}, 2)
+
+    # The complete 5,040-slot projection fits the existing receipt reservation.
+    rows = [[10**17 + i * 100, 10**17 + i * 100 + 50, "a" * 64] for i in range(5040)]
+    assert len(json.dumps({"slot_observations": rows}, indent=2).encode()) < 4 * 2**20
+
+
 def test_adversarial_supervisor_scope_binds_actual_profile_before_traversing_accounting(tmp_path):
     run, source, profile, runtime, base, tools, authority, design, engine = (
         tmp_path / name for name in ("run", "source", "profile", "runtime", "base", "tools", "authority", "design", "engine")

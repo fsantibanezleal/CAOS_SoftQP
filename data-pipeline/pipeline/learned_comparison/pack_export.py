@@ -6,6 +6,26 @@ from time import monotonic
 from . import contracts as c, generator as g, packed_sources as packs
 
 
+def verify_slot_observations(campaign, count):
+    """Verify ordered supervisor timing evidence against the terminal inventory."""
+    import re
+    rows = campaign.get("slot_observations")
+    c.ensure(type(rows) is list and len(rows) == count, "campaign slot observations incomplete")
+    previous = 0
+    terminals = []
+    for row in rows:
+        c.ensure(type(row) is list and len(row) == 3, "invalid campaign slot observation")
+        started, observed, terminal = row
+        c.ensure(type(started) is int and type(observed) is int and previous <= started <= observed
+                 and started > 0 and observed - started < 30 * 10**9
+                 and type(terminal) is str and re.fullmatch(r"[0-9a-f]{64}", terminal),
+                 "campaign slot observation deadline or identity differs")
+        previous = observed
+        terminals.append(terminal)
+    c.ensure(c.digest(json.dumps(terminals, separators=(",", ":")).encode()) ==
+             campaign.get("terminal_inventory_sha256"), "campaign terminal inventory differs")
+
+
 def verify_export(context, payload, expected_terminal_sha256):
     c.ensure(type(expected_terminal_sha256) is str and len(expected_terminal_sha256) == 64,
              "independently pinned pack export terminal required")
@@ -77,6 +97,7 @@ def export(policy_path, *, policy_sha256, frontier_sha256, supervisor_sha256):
              and len(campaign["terminal_inventory_sha256"]) == 64
              and 0 < receipt["total_seconds"] < policy["max_wall_seconds"],
              "campaign supervisor receipt does not bind the complete timed projection")
+    verify_slot_observations(campaign, len(slots))
     entries = [g._campaign_entry(shared, slot)[0] for slot in slots]
     c.ensure(plan["entries"] == entries and policy["end"] == len(slots), "export plan differs")
     frontier = c.safe_path(trust.governance_root, policy["frontier"]["path"], must_exist=True)

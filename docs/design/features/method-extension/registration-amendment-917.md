@@ -14,7 +14,10 @@ supervisor checks process resources and the campaign deadline without blocking
 on periodic full directory scans. It validates the terminal and records its
 monotonic observation time before the mandatory forced directory audit. A
 terminal first observed at or after the 30-second deadline is rejected. The
-full audit must pass before advancing or acknowledging another slot, and the
+successful supervisor receipt retains ordered start and observation timestamps
+and terminal hashes. Export verifies their ordering, deadlines and inventory
+binding. These timestamps are meaningful within the supervisor process clock.
+The full audit must pass before advancing or acknowledging another slot, and the
 combined campaign/export deadline remains binding. Worker duration remains a
 supplementary check. The separate bounded 180-second ACK wait accommodates
 supervisor boundary audits before the source clock begins. No failed or partial
