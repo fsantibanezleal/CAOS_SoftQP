@@ -21,6 +21,7 @@ import threading
 import time
 from types import ModuleType
 
+SLOT_ACK_LIMIT = 180  # Bounded boundary work precedes the source clock.
 LIMITS = {"scan": 600, "imports": 180, "reference": 30, "cold": 30, "gradient": 30, "reader": 30,
           "final": 30, "generate": 30}
 RSS = 8 * 2**30
@@ -32,7 +33,7 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py"))
 COMMITTED_DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
-                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916))
+                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
@@ -529,6 +530,37 @@ def read_marker(path, *, tick=None):
     return json.loads(raw)
 
 
+def read_slot_ack(path, *, limit=SLOT_ACK_LIMIT):
+    """Wait for bounded supervisor boundary work before starting source execution."""
+    deadline = time.monotonic() + limit
+    while not path.is_file():
+        require(time.monotonic() < deadline, "supervisor slot ACK deadline")
+        time.sleep(.02)
+    ack = read_marker(path)
+    require(time.monotonic() < deadline, "supervisor slot ACK deadline")
+    return ack
+
+
+def observe_slot_terminal(path, *, ordinal, request, owned_pids, deadline_ns, tick):
+    """Bind the supervisor's observation before any potentially slow directory audit."""
+    ended = read_marker(path, tick=tick)
+    require(ended["ordinal"] == ordinal and ended["pid"] in owned_pids and
+            ended["request_sha256"] == request and
+            0 <= ended["worker_seconds"] < LIMITS["generate"],
+            "source slot terminal marker differs")
+    observed_ns = time.monotonic_ns()
+    require(observed_ns < deadline_ns, "source slot deadline exceeded")
+    return ended, observed_ns
+
+
+def audit_slot_terminal(path, *, ordinal, request, owned_pids, deadline_ns, tick, audit):
+    ended, observed_ns = observe_slot_terminal(path, ordinal=ordinal, request=request,
+        owned_pids=owned_pids, deadline_ns=deadline_ns, tick=tick)
+    audit.check(imports_verified=True, force=True)
+    tick()  # The campaign deadline and resource limits remain binding during boundary work.
+    return ended, observed_ns
+
+
 def dispatch_registered(args, stamp, held, raw, policy, violations):
     from hashlib import sha256
     head = subprocess.check_output(["git", "--no-replace-objects", "-C", str(args.source), "rev-parse", "HEAD^{commit}"], timeout=10)
@@ -709,11 +741,7 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
             write_marker(args.run, name + "-start.json", {"ordinal": ordinal, "pid": pid,
                          "request_sha256": request_digest})
             ack = args.run / (name + "-ack.json")
-            started = time.monotonic()
-            while not ack.is_file():
-                require(time.monotonic() - started < 10, "supervisor slot ACK deadline")
-                time.sleep(.02)
-            observed_ack = read_marker(ack)
+            observed_ack = read_slot_ack(ack)
             deadline = observed_ack.get("deadline_monotonic_ns")
             require(observed_ack == {"ordinal": ordinal, "request_sha256": request_digest,
                                      "deadline_monotonic_ns": deadline} and type(deadline) is int and
@@ -1784,7 +1812,10 @@ def supervise(args):
                 while True:
                     require(generation_logs is None or not generation_logs[0].is_set(),
                             "generation diagnostic byte limit exceeded")
-                    supervisor_audit.check(imports_verified="imports" in result["stages"])
+                    # A full directory scan must not prevent observation of an active
+                    # slot terminal. The boundary audits below remain mandatory.
+                    if slot_started is None:
+                        supervisor_audit.check(imports_verified="imports" in result["stages"])
                     members = sample_stage()
                     elapsed = time.monotonic() - phase_start
                     if recovery:
@@ -1804,29 +1835,28 @@ def supervise(args):
                         expected_request = entries[slot]["request_sha256"]
                         if slot_started is None and ready.is_file():
                             marker = read_marker(ready, tick=sample_stage)
-                            require(marker["ordinal"] == slot and marker["pid"] in result["owned_pids"] and
+                            require(marker["ordinal"] == slot and marker["pid"] in members and
                                     marker["request_sha256"] == expected_request, "unexpected active slot marker")
                             supervisor_audit.check(imports_verified=True, force=True)
-                            slot_started = time.monotonic()
+                            sample_stage()
+                            slot_started = time.monotonic_ns()
+                            slot_deadline_ns = slot_started + LIMITS["generate"] * 10**9
                             write_marker(args.run, name + "-ack.json",
                                          {"ordinal": slot, "request_sha256": expected_request,
-                                          "deadline_monotonic_ns": time.monotonic_ns() + LIMITS["generate"] * 10**9})
+                                          "deadline_monotonic_ns": slot_deadline_ns})
                         if slot_started is not None:
-                            require(time.monotonic() - slot_started < LIMITS["generate"], "source slot deadline exceeded")
                             if done.is_file():
-                                ended = read_marker(done, tick=sample_stage)
-                                require(ended["ordinal"] == slot and ended["pid"] in result["owned_pids"] and
-                                        ended["request_sha256"] == expected_request and
-                                        0 <= ended["worker_seconds"] < LIMITS["generate"],
-                                        "source slot terminal marker differs")
-                                supervisor_audit.check(imports_verified=True, force=True)
-                                require(time.monotonic() - slot_started < LIMITS["generate"],
-                                        "source slot deadline exceeded")
+                                ended, observed_ns = audit_slot_terminal(
+                                    done, ordinal=slot, request=expected_request,
+                                    owned_pids=members, deadline_ns=slot_deadline_ns, tick=sample_stage,
+                                    audit=supervisor_audit)
                                 from hashlib import sha256
                                 terminal_raw = json.dumps(ended, allow_nan=False, sort_keys=True).encode()
                                 campaign_terminals.append(sha256(terminal_raw).hexdigest())
                                 slot += 1
                                 slot_started = None
+                            else:
+                                require(time.monotonic_ns() < slot_deadline_ns, "source slot deadline exceeded")
                     if path.is_file() and slot == finish:
                         supervisor_audit.check(imports_verified="imports" in result["stages"], force=True)
                         if watchdog is not None and stage == "heldout-inputs":

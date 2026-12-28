@@ -108,6 +108,54 @@ def test_generation_supervisor_audits_at_boundaries_and_bounded_intervals(tmp_pa
     assert len(calls) == 3
 
 
+def test_slot_observation_precedes_slow_boundary_audit(tmp_path, monkeypatch):
+    marker = tmp_path / "slot-00001-done.json"
+    marker.write_text(json.dumps(dict(ordinal=1, pid=42, request_sha256="abc", worker_seconds=2)))
+    clock = SimpleNamespace(ns=29_000_000_000)
+    monkeypatch.setitem(V["observe_slot_terminal"].__globals__, "time",
+                        SimpleNamespace(monotonic=lambda: clock.ns / 10**9, monotonic_ns=lambda: clock.ns))
+    calls = []
+
+    def slow_audit(**kwargs):
+        calls.append(kwargs)
+        clock.ns += 20_000_000_000
+
+    ended, observed = V["audit_slot_terminal"](marker, ordinal=1, request="abc", owned_pids={42},
+        deadline_ns=30_000_000_000, tick=lambda: calls.append("campaign check"),
+        audit=SimpleNamespace(check=slow_audit))
+    assert ended["pid"] == 42 and observed == 29_000_000_000
+    assert calls == [{"imports_verified": True, "force": True}, "campaign check"]
+
+
+@pytest.mark.parametrize("now,pid,req", [(30, 42, "abc"), (31, 42, "abc"), (29, 43, "abc"), (29, 42, "other")])
+def test_slot_observation_rejects_late_or_foreign_terminal(tmp_path, monkeypatch, now, pid, req):
+    marker = tmp_path / "slot-00001-done.json"
+    marker.write_text(json.dumps(dict(ordinal=1, pid=pid, request_sha256=req, worker_seconds=2)))
+    monkeypatch.setitem(V["observe_slot_terminal"].__globals__, "time",
+                        SimpleNamespace(monotonic=lambda: now, monotonic_ns=lambda: now * 10**9))
+    with pytest.raises(ValueError):
+        V["audit_slot_terminal"](marker, ordinal=1, request="abc", owned_pids={42},
+            deadline_ns=30 * 10**9, tick=lambda: None,
+            audit=SimpleNamespace(check=lambda **kw: pytest.fail("invalid terminal audited")))
+
+
+def test_slot_ack_allows_bounded_boundary_work(tmp_path, monkeypatch):
+    marker = tmp_path / "slot-00001-ack.json"
+    clock = SimpleNamespace(now=0.)
+
+    def sleep(seconds):
+        clock.now += 10
+        if clock.now == 20:
+            marker.write_text('{"ordinal": 1}')
+
+    monkeypatch.setitem(V["read_slot_ack"].__globals__, "time",
+                        SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    assert V["read_slot_ack"](marker) == {"ordinal": 1}
+    marker.unlink()
+    with pytest.raises(ValueError, match="ACK deadline"):
+        V["read_slot_ack"](marker, limit=10)
+
+
 def test_adversarial_supervisor_scope_binds_actual_profile_before_traversing_accounting(tmp_path):
     run, source, profile, runtime, base, tools, authority, design, engine = (
         tmp_path / name for name in ("run", "source", "profile", "runtime", "base", "tools", "authority", "design", "engine")
