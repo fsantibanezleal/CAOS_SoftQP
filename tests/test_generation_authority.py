@@ -21,6 +21,16 @@ def _hash(value):
     return c.digest(c.canonical_bytes(value))
 
 
+def test_source_lock_cannot_omit_prior_failed_campaign_amendment(monkeypatch):
+    omitted = "docs/design/features/method-extension/registration-amendment-911.md"
+    monkeypatch.setattr(a, "_head", lambda root: "commit")
+    lock = {"product_commit": "commit", "engine_commit": "commit",
+            "files": {name: "0" * 64 for name in a._REQUIRED_FILES if name != omitted}}
+    trust = SimpleNamespace(product_root=Path("product"), engine_root=Path("engine"))
+    with pytest.raises(c.ContractError, match="incomplete I1 source map"):
+        a._sources(lock, trust)
+
+
 def _approval(tmp_path, *, reviewer="independent-fixture-reviewer", implementer="fixture-author",
               decision="I1-accepted", subject_change=None, review_change=None, runtime_change=None):
     source_root = Path(__file__).resolve().parents[1]
