@@ -15,6 +15,11 @@ model seeds, estimand, uncertainty procedure, precision and acceptance limits
 remain unchanged. The 30-second full-operation and 24-hour campaign limits
 remain binding.
 
+The scientific protocol validator requires the four exact historical exclusion
+identities, including the failed 906 manifest above. The excluded software
+fixture lane retains its original three identities. Missing, duplicate or
+foreign scientific exclusions must be refused.
+
 The staged stream writer already flushes and fsyncs each file before linking
 and validates its stored bytes. The new path independently validates the full
 staged graph and rehashes each file without rewriting the same durable bytes.
