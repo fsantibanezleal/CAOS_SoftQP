@@ -941,7 +941,47 @@ def dispatch_registered_request(raw: bytes, custody) -> dict:
     )
 
 
-def _write_unit(unit, *, context, protocol_ref, directory):
+class _PrivateStage:
+    """Process-local, one-use sequence for a single owned campaign stage."""
+
+
+_PRIVATE_STAGES = WeakKeyDictionary()
+
+
+def _write_private_stage(document, relative, context, scope):
+    """Write under live policy3 custody; full graph admission follows before ready."""
+    budget = storage.active(required=True)
+    c.ensure(type(budget) is GenerationBudget3, "private stage requires policy3 custody")
+    budget._require_live()
+    state = _PRIVATE_STAGES.get(scope) if type(scope) is _PrivateStage else None
+    c.ensure(state is not None and state["budget"] is budget and state["root"] == context.root
+             and state["index"] < len(state["expected"]), "private stage scope differs")
+    expected_kind, expected_id, expected_path = state["expected"][state["index"]]
+    c.ensure((document.get("kind"), document.get("artifact_id"), relative)
+             == (expected_kind, expected_id, expected_path), "private stage artifact differs")
+    state["index"] += 1
+    root = context.root
+    target = c.safe_path(root, relative, must_exist=False)
+    c.ensure(not target.exists() and target.suffix == ".json", "private stage target already exists")
+    raw = c.canonical_bytes(document)
+    checksum = c.digest(raw)
+    with storage.writing(target, len(raw), expected_sha256=checksum, publication="link") as transaction:
+        # The transaction retains the original file identity and verifies both links.
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".stream-", delete=False) as handle:
+            pending = Path(handle.name)
+            transaction.created(pending, handle)
+            c.ensure(handle.write(raw) == len(raw), "private stage write was partial")
+            handle.flush()
+            os.fsync(handle.fileno())
+            transaction.flushed(handle)
+        transaction.reacquire_pending()
+        os.link(pending, target)
+        transaction.linked()
+        transaction.retire_link_temporary()
+    return checksum
+
+
+def _write_unit(unit, *, context, protocol_ref, directory, private_stage=False):
     c.ensure(unit.generator_digest == context.generator_sha256 == generator_sha256(),
              "generator source bytes differ from the admitted context")
     identity = "fixture-" + unit.slot.source_id if unit.fixture else unit.slot.source_id
@@ -967,11 +1007,17 @@ def _write_unit(unit, *, context, protocol_ref, directory):
     source_path = output_path(source_id)
     first = unit.problem(0)
     document = stream.stream_document(stream.SOURCE, source_id, stream.factor_source(first), context, protocol_ref)
-    raw = c.canonical_bytes(document)
-    with storage.writing(context.root / source_path, len(raw), expected_sha256=c.digest(raw),
-                         publication="link") as transaction:
-        source = stream.write_stream_artifact(document, source_path, context, _storage_transaction=transaction)
-    source_ref = dict(kind=stream.SOURCE, artifact_id=source_id, path=source_path, sha256=source.raw_sha256)
+    def store(document, path, admitted):
+        if private_stage:
+            return _write_private_stage(document, path, admitted, private_stage)
+        raw = c.canonical_bytes(document)
+        with storage.writing(admitted.root / path, len(raw), expected_sha256=c.digest(raw),
+                             publication="link") as transaction:
+            artifact = stream.write_stream_artifact(document, path, admitted, _storage_transaction=transaction)
+        return artifact.raw_sha256
+
+    source_sha = store(document, source_path, context)
+    source_ref = dict(kind=stream.SOURCE, artifact_id=source_id, path=source_path, sha256=source_sha)
     child = replace(context, catalog={**context.catalog, source_id: source_ref})
     frame_refs = []
     for frame in range(unit.slot.frame_count):
@@ -979,11 +1025,8 @@ def _write_unit(unit, *, context, protocol_ref, directory):
         path = output_path(artifact_id)
         payload = stream.factor_frame(first if frame == 0 else unit.problem(frame), source_ref)
         document = stream.stream_document(stream.FRAME, artifact_id, payload, child, protocol_ref)
-        raw = c.canonical_bytes(document)
-        with storage.writing(context.root / path, len(raw), expected_sha256=c.digest(raw),
-                             publication="link") as transaction:
-            artifact = stream.write_stream_artifact(document, path, child, _storage_transaction=transaction)
-        frame_refs.append(dict(kind=stream.FRAME, artifact_id=artifact_id, path=path, sha256=artifact.raw_sha256))
+        checksum = store(document, path, child)
+        frame_refs.append(dict(kind=stream.FRAME, artifact_id=artifact_id, path=path, sha256=checksum))
     return source_ref, tuple(frame_refs)
 
 
@@ -1253,7 +1296,14 @@ class _StageProof:
 _STAGE_PROOFS = WeakKeyDictionary()
 
 
-def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
+def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *, ordinal):
+    budget = storage.active()
+    if type(budget) is GenerationBudget3:
+        budget._require_live()
+        c.ensure(type(ordinal) is int and ordinal >= 0 and stage ==
+                 budget.output / ".generation" / f"attempt-{ordinal:05d}" / "artifacts"
+                 and entry["slot"] == dict(zip(_SLOT_KEYS, _slot_key(slot), strict=True)),
+                 "private stage differs from the active campaign slot")
     protocol_raw = i1._read(context.root, protocol_ref["path"], protocol_ref["sha256"])
     protocol_parts = c._relative_parts(protocol_ref["path"])
     protocol_parent = _directory_chain(stage, protocol_parts[:-1])
@@ -1263,7 +1313,22 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
     problem_hashes, source_records = _unit_hashes(unit)
     staged = replace(_stage_context(context, stage, protocol_ref),
                      problem_hashes=problem_hashes, source_records=source_records)
-    source, frames = _write_unit(unit, context=staged, protocol_ref=protocol_ref, directory=slot.source_id)
+    scope = None
+    if type(budget) is GenerationBudget3:
+        scope = _PrivateStage()
+        ids = [unit.identity + "-source", *(unit.frame_id(i) for i in range(slot.frame_count))]
+        kinds = [stream.SOURCE, *([stream.FRAME] * slot.frame_count)]
+        expected = [(kind, name, slot.source_id + "/" + name + ".json")
+                    for kind, name in zip(kinds, ids, strict=True)]
+        _PRIVATE_STAGES[scope] = {"budget": budget, "root": stage, "expected": expected, "index": 0}
+    try:
+        source, frames = _write_unit(unit, context=staged, protocol_ref=protocol_ref,
+                                     directory=slot.source_id, private_stage=scope)
+        if scope is not None:
+            c.ensure(_PRIVATE_STAGES[scope]["index"] == len(expected), "private stage inventory incomplete")
+    finally:
+        if scope is not None:
+            _PRIVATE_STAGES.pop(scope, None)
     result = _campaign_result(context, entry, source, frames, problem_hashes, source_records)
     # The stream writer already fsyncs and verifies each newly created file.
     # Recheck the complete graph and exact bytes without rewriting it.
@@ -1467,7 +1532,7 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 check_active()
                 if invocation is not None:
                     _arm_invocation(invocation,attempt/"intent.json",intent,raw)
-                result, stage_proof = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit)
+                result, stage_proof = _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, ordinal=ordinal)
                 fresh_stage = True
                 ready_raw = c.canonical_bytes(result)
                 _storage_check("pre-ready-publication")

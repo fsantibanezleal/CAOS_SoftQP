@@ -504,3 +504,99 @@ def test_fresh_stage_refuses_changed_bytes_after_graph_validation(tmp_path, monk
     with pytest.raises(c.ContractError, match="changed staged bytes"):
         fixture.run()
     assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
+
+
+def test_private_stage_defers_public_writer_until_full_graph_admission(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    calls = []
+    original = g.stream.write_stream_artifact
+
+    def observed(*args, **kwargs):
+        calls.append(args[1])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(g.stream, "write_stream_artifact", observed)
+    assert fixture.run()["complete"]
+    assert not calls
+    assert (fixture.root / ".generation/00000.json").is_file()
+
+
+def test_private_stage_rejects_invalid_graph_before_ready(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    original = g.stream.stream_document
+
+    def damaged(kind, *args, **kwargs):
+        document = original(kind, *args, **kwargs)
+        if kind == g.stream.FRAME:
+            document["content_sha256"] = "0" * 64
+        return document
+
+    monkeypatch.setattr(g.stream, "stream_document", damaged)
+    with pytest.raises(c.ContractError):
+        fixture.run()
+    assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
+    assert c.strict_loads(fixture.frontier.read_bytes())["next"] == 0
+    assert not (fixture.root / "fixture-N01-r0-train-u00").exists()
+
+@pytest.mark.parametrize("mutation", ["scope", "path", "identity"])
+def test_private_stage_refuses_foreign_scope_or_artifact(tmp_path, monkeypatch, mutation):
+    fixture = campaign_fixture(tmp_path)
+    original = g._write_private_stage
+
+    def changed(document, path, context, scope):
+        if mutation == "scope":
+            scope = g._PrivateStage()
+        elif mutation == "path":
+            path = "other.json"
+        else:
+            document = dict(document, artifact_id="other")
+        return original(document, path, context, scope)
+
+    monkeypatch.setattr(g, "_write_private_stage", changed)
+    with pytest.raises(c.ContractError, match="private stage"):
+        fixture.run()
+    assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
+
+
+@pytest.mark.parametrize("mutation", ["stage", "ordinal", "entry"])
+def test_private_stage_refuses_wrong_slot_before_io_or_draw(tmp_path, monkeypatch, mutation):
+    fixture = campaign_fixture(tmp_path)
+    original = g._stage_campaign_unit
+    checked = []
+
+    def changed(context, protocol_ref, stage, slot, entry, make_unit, *, ordinal):
+        if mutation == "stage":
+            stage = stage.parent / "other-artifacts"
+        elif mutation == "ordinal":
+            ordinal += 1
+        else:
+            entry = dict(entry, slot=dict(entry["slot"], unit=-1))
+        before = set(stage.rglob("*")) if stage.exists() else set()
+        try:
+            return original(context, protocol_ref, stage, slot, entry, make_unit, ordinal=ordinal)
+        finally:
+            assert (set(stage.rglob("*")) if stage.exists() else set()) == before
+            assert fixture.draws == []
+            checked.append(True)
+
+    monkeypatch.setattr(g, "_stage_campaign_unit", changed)
+    with pytest.raises(c.ContractError, match="private stage differs"):
+        fixture.run()
+    assert checked == [True]
+
+
+def test_private_stage_rejects_rehashed_foreign_source_reference(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    original = g.stream.stream_document
+
+    def changed(kind, *args, **kwargs):
+        document = original(kind, *args, **kwargs)
+        if kind == g.stream.FRAME:
+            document["payload"]["source_ref"]["sha256"] = "0" * 64
+            document["content_sha256"] = c.content_digest(document)
+        return document
+
+    monkeypatch.setattr(g.stream, "stream_document", changed)
+    with pytest.raises(c.ContractError):
+        fixture.run()
+    assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
