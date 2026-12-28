@@ -688,3 +688,74 @@ def test_private_stage_rejects_rehashed_foreign_source_reference(tmp_path, monke
     with pytest.raises(c.ContractError):
         fixture.run()
     assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
+
+
+def test_direct_output_campaign_and_no_redraw(tmp_path, monkeypatch):
+    import sys
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True))
+    slots = (g.SourceSlot("N01", 0, "train", 0), g.SourceSlot("N12", 5, "train", 0))
+    fixture = campaign_fixture(tmp_path, slots=slots, frontier_inplace=True)
+    result = fixture.run()
+    assert result["complete"] and result["frame_count"] == 33
+    assert fixture.draws == [0, 1]
+    assert not list((fixture.root / ".generation").glob("attempt-*/artifacts"))
+    assert len(list((fixture.root / slots[1].source_id).glob("*.json"))) == 33
+    assert fixture.run() == result and fixture.draws == [0, 1]
+    assert all(b.opened_count == b.closed_count for b in fixture.budgets)
+
+
+def test_direct_output_interruption_preserves_partial_and_refuses_redraw(tmp_path, monkeypatch):
+    import sys
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True))
+    fixture = campaign_fixture(tmp_path, frontier_inplace=True)
+    write = g._write_private_stage
+
+    def interrupted(*args, **kwargs):
+        write(*args, **kwargs)
+        raise OSError("excluded interruption after direct output")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(g, "_write_private_stage", interrupted)
+        with pytest.raises(OSError, match="excluded interruption"):
+            fixture.run()
+    assert fixture.draws == [0]
+    assert list((fixture.root / "N01-r0-train-u00").glob("*.json"))
+    with pytest.raises(c.ContractError, match="redraw refused"):
+        fixture.run()
+    assert fixture.draws == [0]
+    assert all(b.opened_count == b.closed_count for b in fixture.budgets)
+
+
+@pytest.mark.parametrize("boundary", ["created", "flushed", "directed"])
+def test_direct_output_boundary_failure_never_redraws(tmp_path, monkeypatch, boundary):
+    import sys
+    from pipeline.learned_comparison.generation_storage_windows import WriteTransaction
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True))
+    fixture = campaign_fixture(tmp_path, frontier_inplace=True)
+    hook = getattr(WriteTransaction, boundary)
+
+    def interrupted(self, *args):
+        value = hook(self, *args)
+        if self.publication == "direct":
+            if boundary == "created":
+                args[1].write(b"bad")
+                args[1].flush()
+            raise OSError("injected direct boundary")
+        return value
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WriteTransaction, boundary, interrupted)
+        with pytest.raises(OSError, match="injected direct boundary"):
+            fixture.run()
+    assert fixture.draws == [0]
+    assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
+    with pytest.raises(c.ContractError, match="redraw refused"):
+        fixture.run()
+    assert fixture.draws == [0]
+    assert all(b.opened_count == b.closed_count for b in fixture.budgets)

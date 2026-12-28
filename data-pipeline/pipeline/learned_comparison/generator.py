@@ -932,7 +932,7 @@ def dispatch_registered_request(raw: bytes, custody) -> dict:
         "locks", "protocol", "artifact_roots", "max_artifact_bytes", "supervisor_root", "supervisor_allowance_bytes",
     }, "invalid governed generator launch policy")
     c.ensure(request["schema"] == "softqp.r4.generate-source-request/1"
-             and policy["schema"] == "softqp.r4.generate-source-policy/4", "unknown generator dispatch schema")
+             and policy["schema"] == "softqp.r4.generate-source-policy/5", "unknown generator dispatch schema")
     slot = SourceSlot(**_shape(request["slot"], _SLOT_KEYS, "invalid generator request slot"))
     approved_slot = SourceSlot(**_shape(policy["slot"], _SLOT_KEYS, "invalid governed generator slot"))
     c.ensure(slot == approved_slot, "generator request slot was not independently approved")
@@ -965,6 +965,16 @@ def _write_private_stage(document, relative, context, scope):
     c.ensure(not target.exists() and target.suffix == ".json", "private stage target already exists")
     raw = c.canonical_bytes(document)
     checksum = c.digest(raw)
+    if budget.policy_version == 5:
+        with storage.writing(target, len(raw), expected_sha256=checksum, publication="direct") as transaction:
+            with target.open("x+b") as handle:
+                transaction.created(target, handle)
+                c.ensure(handle.write(raw) == len(raw), "private stage write was partial")
+                handle.flush()
+                os.fsync(handle.fileno())
+                transaction.flushed(handle)
+            transaction.directed()
+        return checksum
     with storage.writing(target, len(raw), expected_sha256=checksum, publication="link") as transaction:
         # The transaction retains the original file identity and verifies both links.
         with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".stream-", delete=False) as handle:
@@ -1031,7 +1041,7 @@ def _write_unit(unit, *, context, protocol_ref, directory, private_stage=False):
 
 
 _CAMPAIGN_REQUEST = "softqp.r4.generate-campaign-request/1"
-_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/4"
+_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/5"
 _CAMPAIGN_PLAN = "softqp.r4.generate-campaign-plan/1"
 _CAMPAIGN_FRONTIER = "softqp.r4.generate-campaign-frontier/1"
 _CAMPAIGN_ROW = "softqp.r4.generate-campaign-row/1"
@@ -1054,7 +1064,7 @@ def _storage_budget(policy, context, frontier=None):
         policy["artifact_roots"], output=context.root, frontier=frontier,
         protected=(*context.forbidden_roots, Path(sys.prefix), Path(sys.base_prefix), runtime,
                    Path(policy["supervisor_root"])),
-        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE, frontier_inplace=True,
+        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE, frontier_inplace=True, direct_output=True,
     )
 
 
@@ -1120,7 +1130,7 @@ def _durable_move(source, target, *, overwrite=False):
 
 def _durable_write(path, raw, *, overwrite=False):
     budget=storage.active()
-    if getattr(budget,"policy_version",None)==4 and path==budget.frontier:
+    if getattr(budget,"policy_version",0)>=4 and path==budget.frontier:
         c.ensure(overwrite,"generation frontier requires an explicit update")
         budget.update_frontier(path,raw)
         return
@@ -1134,7 +1144,7 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
     budget = storage.active()
     frontier = budget is not None and path == budget.frontier
     pending_path = budget.pending_frontier if frontier else None
-    if getattr(budget, "policy_version", None) in (3, 4):
+    if getattr(budget, "policy_version", None) in (3, 4, 5):
         budget._require_tx(transaction)
     if transaction is not None:
         transaction.validate(path, raw, "move")
@@ -1171,7 +1181,7 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
 def _durable_directory(path):
     c._refuse_reparse(path)
     budget = storage.active()
-    if getattr(budget, "policy_version", None) in (3, 4):
+    if getattr(budget, "policy_version", None) in (3, 4, 5):
         with budget.directory(path) as transaction:
             pending = Path(tempfile.mkdtemp(dir=path.parent, prefix=".pending-dir-"))
             transaction.created(pending)
@@ -1200,7 +1210,7 @@ def _directory_chain(root, parts):
 
 def _campaign_file(path):
     budget=storage.active()
-    if getattr(budget,"policy_version",None)==4 and path==budget.frontier:
+    if getattr(budget,"policy_version",0)>=4 and path==budget.frontier:
         return budget.read_frontier()
     c._refuse_reparse(path)
     c.ensure(path.is_file() and path.stat().st_size <= 16 * 2**20, "invalid bounded campaign record")
@@ -1229,7 +1239,7 @@ def _campaign_frontier(path, expected, plan_sha256, count):
 def _campaign_entry(shared, slot):
     record = dict(zip(_SLOT_KEYS, _slot_key(slot), strict=True))
     request = c.canonical_bytes({"schema": "softqp.r4.generate-source-request/1", "slot": record})
-    policy = c.canonical_bytes({**shared, "schema": "softqp.r4.generate-source-policy/4", "slot": record})
+    policy = c.canonical_bytes({**shared, "schema": "softqp.r4.generate-source-policy/5", "slot": record})
     return {"slot": record, "request_sha256": c.digest(request), "policy_sha256": c.digest(policy)}, request, policy
 
 
@@ -1293,7 +1303,7 @@ def _check_campaign_result(context, protocol_ref, slot, entry, result):
 
 def _storage_check(reason):
     budget = storage.active()
-    if getattr(budget, "policy_version", None) in (3, 4):
+    if getattr(budget, "policy_version", None) in (3, 4, 5):
         budget.check(reason)
 
 
@@ -1308,14 +1318,19 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *
     budget = storage.active()
     if type(budget) is GenerationBudget3:
         budget._require_live()
-        c.ensure(type(ordinal) is int and ordinal >= 0 and stage ==
-                 budget.output / ".generation" / f"attempt-{ordinal:05d}" / "artifacts"
+        expected_stage = (budget.output if budget.policy_version == 5 else
+                          budget.output / ".generation" / f"attempt-{ordinal:05d}" / "artifacts")
+        c.ensure(type(ordinal) is int and ordinal >= 0 and stage == expected_stage
                  and entry["slot"] == dict(zip(_SLOT_KEYS, _slot_key(slot), strict=True)),
                  "private stage differs from the active campaign slot")
     protocol_raw = i1._read(context.root, protocol_ref["path"], protocol_ref["sha256"])
     protocol_parts = c._relative_parts(protocol_ref["path"])
     protocol_parent = _directory_chain(stage, protocol_parts[:-1])
-    _durable_write(protocol_parent / protocol_parts[-1], protocol_raw)
+    if type(budget) is GenerationBudget3 and budget.policy_version == 5:
+        c.ensure(_campaign_file(protocol_parent / protocol_parts[-1]) == protocol_raw,
+                 "direct output protocol differs")
+    else:
+        _durable_write(protocol_parent / protocol_parts[-1], protocol_raw)
     _durable_directory(stage / slot.source_id)
     unit = make_unit()
     problem_hashes, source_records = _unit_hashes(unit)
@@ -1362,6 +1377,8 @@ def _read_published_exact(root, ref):
 def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result, *, fresh_stage=False,
                            stage_proof=None):
     budget = storage.active()
+    direct = type(budget) is GenerationBudget3 and budget.policy_version == 5
+    c.ensure(not direct or stage == context.root, "direct output stage differs")
     proof = _STAGE_PROOFS.pop(stage_proof, None) if type(stage_proof) is _StageProof else None
     verified = (fresh_stage and type(budget) is GenerationBudget3 and proof is not None
                 and proof[0] is budget and proof[1] is context
@@ -1381,9 +1398,11 @@ def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, r
         c.ensure(_campaign_file(marker) == mark, "campaign publication ownership differs")
     else:
         c._refuse_reparse(target_dir)
-        c.ensure(not target_dir.exists(), "campaign destination already has another owner")
+        c.ensure(target_dir.is_dir() if direct else not target_dir.exists(),
+                 "campaign destination already has another owner")
         _durable_write(marker, mark)
-    _directory_chain(context.root, (slot.source_id,))
+    if not direct:
+        _directory_chain(context.root, (slot.source_id,))
     expected_names = {Path(ref["path"]).name for ref in refs}
     c.ensure(all(path.name in expected_names for path in target_dir.iterdir()),
              "campaign destination contains an unexpected path owner")
@@ -1394,6 +1413,7 @@ def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, r
             c.ensure(i1._read(context.root, ref["path"], ref["sha256"]) == raw,
                      "previous campaign publication differs from staged bytes")
         else:
+            c.ensure(not direct, "direct output artifact is missing")
             _durable_write(target, raw)
     if verified:
         # All target dependencies are the same exact bytes as the validated
@@ -1417,7 +1437,7 @@ def _release_committed_stage(stage, protocol_ref, result):
         for path in paths:
             path.unlink()
     for path in sorted(parents, key=lambda parent: len(parent.parts), reverse=True):
-        if getattr(budget, "policy_version", None) in (3, 4):
+        if getattr(budget, "policy_version", None) in (3, 4, 5):
             budget.remove_directory(path)
         else:
             path.rmdir()
@@ -1501,7 +1521,8 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
         slot, entry = slots[ordinal], entries[ordinal]
         row_path = _campaign_row(journal, ordinal)
         attempt = journal / f"attempt-{ordinal:05d}"
-        stage, ready = attempt / "artifacts", attempt / "ready.json"
+        direct = type(storage.active()) is GenerationBudget3 and storage.active().policy_version == 5
+        stage, ready = (context.root if direct else attempt / "artifacts"), attempt / "ready.json"
         intent = c.canonical_bytes({
             "plan_sha256": plan_sha256, "ordinal": ordinal, "predecessor": predecessor, **entry,
         })
@@ -1535,7 +1556,8 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                 _durable_write(attempt / "intent.json", intent)
                 in_flight = {"ordinal": ordinal, "intent_sha256": c.digest(intent), "ready_sha256": None}
                 advance(ordinal, predecessor, in_flight)
-                _durable_directory(stage)
+                if not direct:
+                    _durable_directory(stage)
                 check_time()
                 check_active()
                 if invocation is not None:
@@ -1594,7 +1616,8 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                          "committed campaign row changed before cleanup")
             else:
                 _read_committed_row(context, protocol_ref, journal, plan_sha256, completion_previous, ordinal, slot, entry)
-            _release_committed_stage(stage, protocol_ref, result)
+            if not direct:
+                _release_committed_stage(stage, protocol_ref, result)
             _storage_check("post-cleanup")
     check_time()
     return {

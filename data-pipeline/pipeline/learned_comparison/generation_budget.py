@@ -213,7 +213,7 @@ def writing(path, size, *, expected_sha256=None, publication="move", overwrite=F
     budget = active()
     if budget is None:
         yield None
-    elif getattr(budget, "policy_version", None) in (3, 4):
+    elif getattr(budget, "policy_version", None) in (3, 4, 5):
         with budget.transaction(path, size, expected_sha256=expected_sha256,
                                 publication=publication, overwrite=overwrite) as transaction:
             yield transaction

@@ -286,7 +286,7 @@ def _frontier_transition(previous,raw):
 class GenerationBudget3:
     """Incremental owned writes plus complete admission/scientific-state barriers."""
     policy_version=3
-    def __init__(self,roots,*,output,protected,frontier=None,limit=LIMIT,frontier_inplace=False):
+    def __init__(self,roots,*,output,protected,frontier=None,limit=LIMIT,frontier_inplace=False,direct_output=False):
         c.ensure(type(limit) is int and 0<limit<=LIMIT,'invalid generation artifact cap')
         raw=tuple(Path(p) for p in roots)
         forbidden=tuple(Path(p) for p in protected)
@@ -305,7 +305,9 @@ class GenerationBudget3:
             c.ensure(not any(self.frontier.is_relative_to(p) for p in self.roots),'generation frontier must be independently held')
         c.ensure(type(frontier_inplace) is bool and (not frontier_inplace or self.frontier is not None),
                  'invalid generation frontier mode')
-        self.policy_version=4 if frontier_inplace else 3
+        c.ensure(type(direct_output) is bool and (not direct_output or frontier_inplace),
+                 'direct output requires held frontier custody')
+        self.policy_version=5 if direct_output else 4 if frontier_inplace else 3
         self.limit=limit
         self.high_water=0
         self.total=0
@@ -436,7 +438,7 @@ class GenerationBudget3:
         return value
     def _open(self,path,directory=False,*,borrowed=None,sha=None):
         c.ensure(len(self.records)<100000,"generation custody object bound exceeded")
-        control=self.policy_version==4 and path==self.frontier and borrowed is None
+        control=self.policy_version>=4 and path==self.frontier and borrowed is None
         h=(self.native.opened_control(path) if control else borrowed if borrowed is not None
            else self.native.opened(path,directory))
         if borrowed is None:
@@ -633,7 +635,8 @@ class GenerationBudget3:
             self._healthy()
             c.ensure(self.admitted,'generation storage requires explicit scope admission')
             c.ensure(type(size) is int and size>=0 and type(expected_sha256) is str and len(expected_sha256)==64,'generation requires exact intended payload SHA')
-            c.ensure(publication in ('move','link'),'unknown generation publication primitive')
+            c.ensure(publication in ('move','link') or (publication=='direct' and self.policy_version==5),
+                     'unknown generation publication primitive')
             target=Path(path)
             self._parent(target)
             self._cap(size)
@@ -676,7 +679,7 @@ class GenerationBudget3:
     def read_frontier(self):
         self._healthy()
         self._require_live()
-        c.ensure(self.policy_version==4 and self.frontier in self.records,'generation frontier custody unavailable')
+        c.ensure(self.policy_version>=4 and self.frontier in self.records,'generation frontier custody unavailable')
         row=self.records[self.frontier]
         raw=self.native.control_bytes(row.handle)
         c.ensure(c.digest(raw)==row.sha256,'generation frontier bytes changed')
@@ -686,7 +689,7 @@ class GenerationBudget3:
         self._acquire(mutation=True)
         try:
             self._healthy()
-            c.ensure(self.policy_version==4 and Path(path)==self.frontier and type(raw) is bytes
+            c.ensure(self.policy_version>=4 and Path(path)==self.frontier and type(raw) is bytes
                      and 0<len(raw)<=8192,'invalid generation frontier update')
             row=self.records[self.frontier]
             now=self.native.inspect(self.frontier,row.handle,False,sha=row.sha256)
@@ -820,7 +823,9 @@ class WriteTransaction:
         import msvcrt
         c.ensure(self.pending is None,'generation temporary already registered')
         path=Path(path)
-        c.ensure(path.parent==self.target.parent and path not in self.b.records and path!=self.target,'generation temporary path not newly owned')
+        c.ensure(path.parent==self.target.parent and path not in self.b.records
+                 and (path==self.target if self.publication=='direct' else path!=self.target),
+                 'generation temporary path not newly owned')
         c.ensure(self.target!=self.b.frontier or path==self.b.pending_frontier,'generation frontier pending name differs')
         h=msvcrt.get_osfhandle(file.fileno())
         row=self.b.native.inspect(path,h,False)
@@ -852,6 +857,18 @@ class WriteTransaction:
         self.b._healthy()
         c.ensure(self.flushed_ok,'generation writer not verified before close')
         self.b._reacquire(self)
+
+    @_guarded_hook
+    def directed(self):
+        self.b._healthy()
+        c.ensure(self.publication=='direct' and self.pending==self.target and self.flushed_ok,
+                 'generation direct output lacks verified writer')
+        row=self.b._open(self.target,sha=self.sha)
+        c.ensure(row.identity==self.identity and row.size==self.size,
+                 'generation direct output physical identity differs')
+        self.b._refresh(self.target.parent,{self.target.name:self.identity})
+        self.b._cap()
+        self.finished=True
     @_guarded_hook
     def before_move(self):
         self.b._healthy()
