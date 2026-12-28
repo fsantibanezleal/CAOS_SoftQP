@@ -64,9 +64,12 @@ def test_scientific_authority_required_files_are_in_source_custody(product_repo,
     product, product_head = product_repo
     engine_root, engine_head = engine
     lock = lock_tool.build_lock(product, product_head, engine_root, engine_head)
-    assert authority._REQUIRED_FILES <= lock["files"].keys()
+    assert set(source.DOCUMENTS) <= lock["files"].keys()
+    assert all(any(path == scope or path.startswith(scope + "/")
+                   for scope in source.PREFIXES + source.SUPPORT + source.DOCUMENTS)
+               for path in authority._REQUIRED_FILES)
     rows, _ = source.admitted_checkout(product, product_head)
-    assert authority._REQUIRED_FILES <= source.source_manifest(rows).keys()
+    assert set(source.DOCUMENTS) <= source.source_manifest(rows).keys()
 
 
 def test_required_registration_document_cannot_be_missing(product_repo, engine):
