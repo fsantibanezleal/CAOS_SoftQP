@@ -110,6 +110,9 @@ class Native:
             'SetFileInformationByHandle':([W.HANDLE,C.c_int,C.c_void_p,W.DWORD],W.BOOL),
             'ReadFile':([W.HANDLE,C.c_void_p,W.DWORD,C.POINTER(W.DWORD),C.c_void_p],W.BOOL),
             'SetFilePointerEx':([W.HANDLE,C.c_longlong,C.POINTER(C.c_longlong),W.DWORD],W.BOOL),
+            'WriteFile':([W.HANDLE,C.c_void_p,W.DWORD,C.POINTER(W.DWORD),C.c_void_p],W.BOOL),
+            'SetEndOfFile':([W.HANDLE],W.BOOL),
+            'FlushFileBuffers':([W.HANDLE],W.BOOL),
             'GetFinalPathNameByHandleW':([W.HANDLE,W.LPWSTR,W.DWORD,W.DWORD],W.DWORD),
         }
         for name,(args,result) in signatures.items():
@@ -129,6 +132,31 @@ class Native:
         handle=self.k.CreateFileW(str(path),desired,3 if directory and not delete else 1,None,3,0x02200000,None)
         self.require(handle!=INVALID,'generation custody open failed')
         return handle
+    def opened_control(self,path):
+        handle=self.k.CreateFileW(str(path),0xC0000000,1,None,3,0x02200000,None)
+        self.require(handle!=INVALID,'generation frontier custody open failed')
+        return handle
+    def control_bytes(self,handle):
+        old=C.c_longlong()
+        self.require(self.k.SetFilePointerEx(handle,0,C.byref(old),1),'generation frontier position failed')
+        try:
+            self.require(self.k.SetFilePointerEx(handle,0,None,0),'generation frontier seek failed')
+            buffer=C.create_string_buffer(8193)
+            got=W.DWORD()
+            self.require(self.k.ReadFile(handle,buffer,len(buffer),C.byref(got),None),'generation frontier read failed')
+            c.ensure(got.value<=8192,'generation frontier exceeds bounded size')
+            return buffer.raw[:got.value]
+        finally:
+            self.require(self.k.SetFilePointerEx(handle,old.value,None,0),'generation frontier position restore failed')
+    def write_control(self,handle,raw):
+        c.ensure(type(raw) is bytes and 0<len(raw)<=8192,'invalid generation frontier payload')
+        self.require(self.k.SetFilePointerEx(handle,0,None,0),'generation frontier seek failed')
+        written=W.DWORD()
+        buffer=C.create_string_buffer(raw)
+        self.require(self.k.WriteFile(handle,buffer,len(raw),C.byref(written),None),'generation frontier write failed')
+        c.ensure(written.value==len(raw),'generation frontier write was partial')
+        self.require(self.k.SetEndOfFile(handle),'generation frontier truncate failed')
+        self.require(self.k.FlushFileBuffers(handle),'generation frontier flush failed')
     def close(self,handle):
         self.require(self.k.CloseHandle(handle),'generation custody close failed')
     def ident(self,handle):
@@ -224,10 +252,41 @@ class Native:
         yes=W.BOOL(True)
         self.require(self.k.SetFileInformationByHandle(handle,4,C.byref(yes),C.sizeof(yes)),'generation held-object deletion failed')
 
+def _frontier_transition(previous,raw):
+    def digest(value):
+        return type(value) is str and len(value)==64 and all(ch in '0123456789abcdef' for ch in value)
+    def parse(value):
+        doc=c.strict_loads(value)
+        c.ensure(type(doc) is dict and c.canonical_bytes(doc)==value
+                 and set(doc)=={'schema','plan_sha256','next','last_sha256','attempt'}
+                 and doc['schema']=='softqp.r4.generate-campaign-frontier/1'
+                 and digest(doc['plan_sha256']) and type(doc['next']) is int and 0<=doc['next']<=5040
+                 and (doc['last_sha256'] is None if doc['next']==0 else digest(doc['last_sha256'])),
+                 'invalid generation frontier document')
+        attempt=doc['attempt']
+        if attempt is not None:
+            c.ensure(type(attempt) is dict and set(attempt)=={'ordinal','intent_sha256','ready_sha256'}
+                     and type(attempt['ordinal']) is int and attempt['ordinal']==doc['next']<5040
+                     and digest(attempt['intent_sha256'])
+                     and (attempt['ready_sha256'] is None or digest(attempt['ready_sha256'])),
+                     'invalid generation frontier attempt')
+        return doc
+    old,new=parse(previous),parse(raw)
+    a,b=old['attempt'],new['attempt']
+    same=(old['plan_sha256']==new['plan_sha256'] and old['next']==new['next']
+          and old['last_sha256']==new['last_sha256'])
+    start=same and a is None and b is not None and b['ready_sha256'] is None
+    ready=(same and a is not None and b is not None and a['ready_sha256'] is None
+           and b['ready_sha256'] is not None and a['intent_sha256']==b['intent_sha256'])
+    complete=(old['plan_sha256']==new['plan_sha256'] and a is not None and a['ready_sha256'] is not None
+              and b is None and new['next']==old['next']+1 and digest(new['last_sha256']))
+    c.ensure(start or ready or complete,'invalid generation frontier transition')
+
+
 class GenerationBudget3:
     """Incremental owned writes plus complete admission/scientific-state barriers."""
     policy_version=3
-    def __init__(self,roots,*,output,protected,frontier=None,limit=LIMIT):
+    def __init__(self,roots,*,output,protected,frontier=None,limit=LIMIT,frontier_inplace=False):
         c.ensure(type(limit) is int and 0<limit<=LIMIT,'invalid generation artifact cap')
         raw=tuple(Path(p) for p in roots)
         forbidden=tuple(Path(p) for p in protected)
@@ -244,6 +303,9 @@ class GenerationBudget3:
         if self.frontier is not None:
             phase._exact_directory(self.frontier.parent)
             c.ensure(not any(self.frontier.is_relative_to(p) for p in self.roots),'generation frontier must be independently held')
+        c.ensure(type(frontier_inplace) is bool and (not frontier_inplace or self.frontier is not None),
+                 'invalid generation frontier mode')
+        self.policy_version=4 if frontier_inplace else 3
         self.limit=limit
         self.high_water=0
         self.total=0
@@ -374,12 +436,17 @@ class GenerationBudget3:
         return value
     def _open(self,path,directory=False,*,borrowed=None,sha=None):
         c.ensure(len(self.records)<100000,"generation custody object bound exceeded")
-        h=borrowed if borrowed is not None else self.native.opened(path,directory)
+        control=self.policy_version==4 and path==self.frontier and borrowed is None
+        h=(self.native.opened_control(path) if control else borrowed if borrowed is not None
+           else self.native.opened(path,directory))
         if borrowed is None:
             self.opened_count+=1
         try:
             row=self.native.inspect(path,h,directory,sha=sha,borrowed=borrowed is not None)
             c.ensure(row.identity not in self.identities,'generation physical file alias')
+            if control:
+                c.ensure(os.path.normcase(str(self.native.held_path(h)))==os.path.normcase(str(path)),
+                         'generation frontier handle path differs')
             if borrowed is not None:
                 c.ensure(os.path.normcase(str(self.native.held_path(h)))==os.path.normcase(str(path)),'generation borrowed lease identity/path differs')
             if not directory and sha is None:
@@ -606,6 +673,42 @@ class GenerationBudget3:
             else:
                 raise close_error
 
+    def read_frontier(self):
+        self._healthy()
+        self._require_live()
+        c.ensure(self.policy_version==4 and self.frontier in self.records,'generation frontier custody unavailable')
+        row=self.records[self.frontier]
+        raw=self.native.control_bytes(row.handle)
+        c.ensure(c.digest(raw)==row.sha256,'generation frontier bytes changed')
+        return raw
+    def update_frontier(self,path,raw):
+        # A torn write fails closed. Recovery still requires independent custody.
+        self._acquire(mutation=True)
+        try:
+            self._healthy()
+            c.ensure(self.policy_version==4 and Path(path)==self.frontier and type(raw) is bytes
+                     and 0<len(raw)<=8192,'invalid generation frontier update')
+            row=self.records[self.frontier]
+            now=self.native.inspect(self.frontier,row.handle,False,sha=row.sha256)
+            c.ensure((now.identity,now.size,now.basic)==(row.identity,row.size,row.basic),
+                     'generation frontier changed before update')
+            previous=self.native.control_bytes(row.handle)
+            c.ensure(c.digest(previous)==row.sha256,'generation frontier bytes changed before update')
+            _frontier_transition(previous,raw)
+            self._cap(max(0,len(raw)-row.size))
+            self.native.write_control(row.handle,raw)
+            updated=self.native.inspect(self.frontier,row.handle,False,sha=c.digest(raw))
+            c.ensure(updated.identity==row.identity and updated.size==len(raw)
+                     and os.path.normcase(str(self.native.held_path(row.handle)))==os.path.normcase(str(self.frontier)),
+                     'generation frontier identity changed')
+            self.total+=updated.size-row.size
+            self.records[self.frontier]=updated
+            self._cap()
+        except BaseException as error:
+            self._fail(error)
+            raise
+        finally:
+            self._release()
     def _reacquire(self,tx):
         h=self.native.opened(tx.pending,False)
         self.opened_count+=1

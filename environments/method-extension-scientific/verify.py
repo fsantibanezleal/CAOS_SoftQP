@@ -32,7 +32,7 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py"))
 COMMITTED_DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
-                            for version in (904, 905, 906, 907, 908, 909))
+                            for version in (904, 905, 906, 907, 908, 909, 910))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
@@ -284,7 +284,7 @@ def campaign_bounds(args, launch):
     raw, governance = launch
     request, policy = json.loads(raw), json.loads(governance)
     require(request["schema"] == "softqp.r4.generate-campaign-request/1" and
-            policy["schema"] == "softqp.r4.generate-campaign-policy/3", "invalid fixed campaign request")
+            policy["schema"] == "softqp.r4.generate-campaign-policy/4", "invalid fixed campaign request")
     root = Path(policy["approval"]["root"]).resolve(strict=True)
     def referenced(name):
         ref = policy[name]
@@ -326,7 +326,7 @@ def generation_storage_scope(args, launch):
         return None
     policy = json.loads(launch[1])
     if policy.get("schema", "").startswith("softqp.r4.generate-"):
-        require(args.campaign and policy["schema"] == "softqp.r4.generate-campaign-policy/3",
+        require(args.campaign and policy["schema"] == "softqp.r4.generate-campaign-policy/4",
                 "scientific generation requires the version-2 durable campaign route")
     else:
         return None

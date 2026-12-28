@@ -13,6 +13,83 @@ def make_budget(tmp_path,limit=1000):
     root.mkdir()
     return root,GenerationBudget3([root],output=root,protected=[],limit=limit)
 
+def frontier_bytes(attempt=None, next_index=0, last=None):
+    return c.canonical_bytes(dict(schema=g._CAMPAIGN_FRONTIER,plan_sha256='a'*64,
+                                  next=next_index,last_sha256=last,attempt=attempt))
+
+def frontier_attempt(ready=None):
+    return dict(ordinal=0,intent_sha256='b'*64,ready_sha256=ready)
+
+@pytest.mark.parametrize('new',[frontier_bytes(next_index=1,last='d'*64),
+                                frontier_bytes(frontier_attempt('c'*64)),
+                                b'{}',b'{"next":0,"next":1}'])
+def test_frontier_cannot_skip_intent_or_ready(new):
+    from pipeline.learned_comparison.generation_storage_windows import _frontier_transition
+    with pytest.raises((c.ContractError,ValueError)):
+        _frontier_transition(frontier_bytes(),new)
+
+
+def test_inplace_frontier_keeps_identity_and_denies_external_mutation(tmp_path):
+    root=tmp_path/'artifacts';root.mkdir()
+    gov=tmp_path/'governance';gov.mkdir()
+    frontier=gov/'frontier.json';frontier.write_bytes(frontier_bytes())
+    frontier.with_name(frontier.name+'.lease').write_bytes(b'lease')
+    budget=GenerationBudget3([root],output=root,protected=[],frontier=frontier,frontier_inplace=True)
+    with budget.scope():
+        identity=budget.records[frontier].identity
+        assert frontier.read_bytes()==budget.read_frontier()==frontier_bytes()
+        with pytest.raises(OSError):
+            frontier.write_bytes(b'foreign')
+        with pytest.raises(OSError):
+            frontier.rename(gov/'moved')
+        g._durable_write(frontier,frontier_bytes(frontier_attempt()),overwrite=True)
+        assert frontier.read_bytes()==budget.read_frontier()==frontier_bytes(frontier_attempt())
+        assert budget.records[frontier].identity==identity
+        assert not frontier.with_name(frontier.name+'.pending').exists()
+        g._durable_write(frontier,frontier_bytes(frontier_attempt('c'*64)),overwrite=True)
+        g._durable_write(frontier,frontier_bytes(next_index=1,last='d'*64),overwrite=True)
+        assert budget.read_frontier()==frontier_bytes(next_index=1,last='d'*64)
+        budget.check('test')
+
+
+def test_inplace_frontier_failure_is_sticky_and_preserves_bytes(tmp_path,monkeypatch):
+    root=tmp_path/'artifacts';root.mkdir()
+    gov=tmp_path/'governance';gov.mkdir()
+    frontier=gov/'frontier.json';frontier.write_bytes(frontier_bytes())
+    frontier.with_name(frontier.name+'.lease').write_bytes(b'lease')
+    budget=GenerationBudget3([root],output=root,protected=[],frontier=frontier,frontier_inplace=True)
+    with pytest.raises((OSError,c.ContractError)):
+        with budget.scope():
+            def interrupted(handle,raw):
+                budget.native.k.SetFilePointerEx(handle,0,None,0)
+                raise OSError('injected frontier interruption')
+            monkeypatch.setattr(budget.native,'write_control',interrupted)
+            with pytest.raises(OSError,match='interruption'):
+                g._durable_write(frontier,frontier_bytes(frontier_attempt()),overwrite=True)
+    assert frontier.read_bytes()==frontier_bytes()
+    assert budget.failure is not None
+    assert budget.opened_count==budget.closed_count
+
+
+def test_inplace_frontier_torn_write_cannot_be_accepted(tmp_path,monkeypatch):
+    root=tmp_path/'artifacts';root.mkdir()
+    gov=tmp_path/'governance';gov.mkdir()
+    frontier=gov/'frontier.json';frontier.write_bytes(frontier_bytes())
+    frontier.with_name(frontier.name+'.lease').write_bytes(b'lease')
+    budget=GenerationBudget3([root],output=root,protected=[],frontier=frontier,frontier_inplace=True)
+    with pytest.raises(c.ContractError):
+        with budget.scope():
+            original=budget.native.write_control
+            def torn(handle,raw):
+                original(handle,raw[:4])
+                raise OSError('injected after partial durable write')
+            monkeypatch.setattr(budget.native,'write_control',torn)
+            with pytest.raises(OSError):
+                g._durable_write(frontier,frontier_bytes(frontier_attempt()),overwrite=True)
+    assert frontier.read_bytes()==frontier_bytes(frontier_attempt())[:4]
+    assert budget.failure is not None
+    assert budget.opened_count==budget.closed_count
+
 def test_actual_durable_writer_counts_old_pending_and_releases_handles(tmp_path):
     root,b=make_budget(tmp_path,limit=100)
     with pytest.raises(c.ContractError,match='disk budget'):
@@ -155,7 +232,7 @@ def test_size_only_scientific_writer_cannot_bypass_original_transaction(tmp_path
                 pytest.fail('size-only reservation authorized bytes')
     assert not list(root.iterdir())
 
-def campaign_fixture(tmp_path,slots=None):
+def campaign_fixture(tmp_path,slots=None,*,frontier_inplace=False):
     from contextlib import contextmanager
     from types import SimpleNamespace
     from test_learned_generator import _fixture_context
@@ -179,7 +256,8 @@ def campaign_fixture(tmp_path,slots=None):
             return g.generate_fixture_unit(slot)
         yield make_unit,lambda:None
     def run():
-        budget=GenerationBudget3([root],output=root,protected=[gov],frontier=frontier)
+        budget=GenerationBudget3([root],output=root,protected=[gov],frontier=frontier,
+                                 frontier_inplace=frontier_inplace)
         budgets.append(budget)
         return g._run_campaign(context,protocol,plan_sha256=plan,slots=slots,entries=entries,
                                frontier_path=frontier,expected_frontier_sha256=c.digest(frontier.read_bytes()),
@@ -194,6 +272,16 @@ def test_actual_accounted_campaign_with_exclusive_leases_and_no_redraw_on_resume
     assert f.draws==[0]
     assert not (f.root/'.generation/attempt-00000/artifacts').exists()
     assert f.run()==result and f.draws==[0]
+    assert all(b.opened_count==b.closed_count for b in f.budgets)
+
+
+def test_actual_inplace_frontier_campaign_and_verified_resume(tmp_path):
+    slots=(g.SourceSlot('N01',0,'train',0),g.SourceSlot('N01',0,'train',1))
+    f=campaign_fixture(tmp_path,slots,frontier_inplace=True)
+    result=f.run()
+    assert result['complete'] and result['source_count']==2 and f.draws==[0,1]
+    assert not f.frontier.with_name('frontier.json.pending').exists()
+    assert f.run()==result and f.draws==[0,1]
     assert all(b.opened_count==b.closed_count for b in f.budgets)
 
 def test_actual_ready_barrier_refuses_distant_named_stream_before_completed_frontier(tmp_path,monkeypatch):

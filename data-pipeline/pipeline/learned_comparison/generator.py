@@ -932,7 +932,7 @@ def dispatch_registered_request(raw: bytes, custody) -> dict:
         "locks", "protocol", "artifact_roots", "max_artifact_bytes", "supervisor_root", "supervisor_allowance_bytes",
     }, "invalid governed generator launch policy")
     c.ensure(request["schema"] == "softqp.r4.generate-source-request/1"
-             and policy["schema"] == "softqp.r4.generate-source-policy/3", "unknown generator dispatch schema")
+             and policy["schema"] == "softqp.r4.generate-source-policy/4", "unknown generator dispatch schema")
     slot = SourceSlot(**_shape(request["slot"], _SLOT_KEYS, "invalid generator request slot"))
     approved_slot = SourceSlot(**_shape(policy["slot"], _SLOT_KEYS, "invalid governed generator slot"))
     c.ensure(slot == approved_slot, "generator request slot was not independently approved")
@@ -1031,7 +1031,7 @@ def _write_unit(unit, *, context, protocol_ref, directory, private_stage=False):
 
 
 _CAMPAIGN_REQUEST = "softqp.r4.generate-campaign-request/1"
-_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/3"
+_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/4"
 _CAMPAIGN_PLAN = "softqp.r4.generate-campaign-plan/1"
 _CAMPAIGN_FRONTIER = "softqp.r4.generate-campaign-frontier/1"
 _CAMPAIGN_ROW = "softqp.r4.generate-campaign-row/1"
@@ -1054,7 +1054,7 @@ def _storage_budget(policy, context, frontier=None):
         policy["artifact_roots"], output=context.root, frontier=frontier,
         protected=(*context.forbidden_roots, Path(sys.prefix), Path(sys.base_prefix), runtime,
                    Path(policy["supervisor_root"])),
-        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE,
+        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE, frontier_inplace=True,
     )
 
 
@@ -1119,6 +1119,11 @@ def _durable_move(source, target, *, overwrite=False):
 
 
 def _durable_write(path, raw, *, overwrite=False):
+    budget=storage.active()
+    if getattr(budget,"policy_version",None)==4 and path==budget.frontier:
+        c.ensure(overwrite,"generation frontier requires an explicit update")
+        budget.update_frontier(path,raw)
+        return
     with storage.writing(path, len(raw), expected_sha256=c.digest(raw),
                          publication="move", overwrite=overwrite) as transaction:
         _durable_write_bytes(path, raw, overwrite=overwrite, transaction=transaction)
@@ -1129,7 +1134,7 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
     budget = storage.active()
     frontier = budget is not None and path == budget.frontier
     pending_path = budget.pending_frontier if frontier else None
-    if getattr(budget, "policy_version", None) == 3:
+    if getattr(budget, "policy_version", None) in (3, 4):
         budget._require_tx(transaction)
     if transaction is not None:
         transaction.validate(path, raw, "move")
@@ -1166,7 +1171,7 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
 def _durable_directory(path):
     c._refuse_reparse(path)
     budget = storage.active()
-    if getattr(budget, "policy_version", None) == 3:
+    if getattr(budget, "policy_version", None) in (3, 4):
         with budget.directory(path) as transaction:
             pending = Path(tempfile.mkdtemp(dir=path.parent, prefix=".pending-dir-"))
             transaction.created(pending)
@@ -1194,6 +1199,9 @@ def _directory_chain(root, parts):
 
 
 def _campaign_file(path):
+    budget=storage.active()
+    if getattr(budget,"policy_version",None)==4 and path==budget.frontier:
+        return budget.read_frontier()
     c._refuse_reparse(path)
     c.ensure(path.is_file() and path.stat().st_size <= 16 * 2**20, "invalid bounded campaign record")
     return path.read_bytes()
@@ -1221,7 +1229,7 @@ def _campaign_frontier(path, expected, plan_sha256, count):
 def _campaign_entry(shared, slot):
     record = dict(zip(_SLOT_KEYS, _slot_key(slot), strict=True))
     request = c.canonical_bytes({"schema": "softqp.r4.generate-source-request/1", "slot": record})
-    policy = c.canonical_bytes({**shared, "schema": "softqp.r4.generate-source-policy/3", "slot": record})
+    policy = c.canonical_bytes({**shared, "schema": "softqp.r4.generate-source-policy/4", "slot": record})
     return {"slot": record, "request_sha256": c.digest(request), "policy_sha256": c.digest(policy)}, request, policy
 
 
@@ -1285,7 +1293,7 @@ def _check_campaign_result(context, protocol_ref, slot, entry, result):
 
 def _storage_check(reason):
     budget = storage.active()
-    if getattr(budget, "policy_version", None) == 3:
+    if getattr(budget, "policy_version", None) in (3, 4):
         budget.check(reason)
 
 
@@ -1409,7 +1417,7 @@ def _release_committed_stage(stage, protocol_ref, result):
         for path in paths:
             path.unlink()
     for path in sorted(parents, key=lambda parent: len(parent.parts), reverse=True):
-        if getattr(budget, "policy_version", None) == 3:
+        if getattr(budget, "policy_version", None) in (3, 4):
             budget.remove_directory(path)
         else:
             path.rmdir()
