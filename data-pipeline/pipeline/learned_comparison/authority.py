@@ -34,6 +34,7 @@ _REQUIRED_FILES = frozenset({
     "docs/design/features/method-extension/registration-amendment-913.md",
     "docs/design/features/method-extension/registration-amendment-914.md",
     "docs/design/features/method-extension/registration-amendment-915.md",
+    "docs/design/features/method-extension/registration-amendment-916.md",
     "docs/contracts/schemas/softqp-learning-protocol.schema.json",
     "docs/contracts/schemas/softqp-learning-split.schema.json",
 }) | frozenset(

@@ -879,7 +879,14 @@ class WriteTransaction:
         except BaseException:
             self.b.native.close(handle)
             raise
-        file=os.fdopen(fd,'r+b',buffering=0)
+        try:
+            file=os.fdopen(fd,'r+b',buffering=0)
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
         try:
             self.created(self.target,file)
         except BaseException:

@@ -24,6 +24,8 @@ def test_direct_file_creation_is_held_and_verified(tmp_path):
             with tx.create_direct() as file:
                 with pytest.raises(OSError):
                     target.write_bytes(b"foreign")
+                with pytest.raises(OSError):
+                    root.rename(tmp_path / "relocated")
                 file.write(raw)
                 file.flush()
                 os.fsync(file.fileno())
