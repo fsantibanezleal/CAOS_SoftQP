@@ -32,7 +32,7 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py"))
 COMMITTED_DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
-                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912, 913))
+                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
@@ -766,6 +766,12 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
 
     if args.campaign:
         guardian.matched_product_sources = matched_product_sources
+        def hold_git_paths(root, paths):
+            require(live and os.getpid() == pid and sys.modules.get(guardian.__name__) is guardian,
+                    "Git custody worker differs")
+            require_owned_job()
+            held.hold_git_paths(root, paths)
+        guardian.hold_git_paths = hold_git_paths
     guardian.verify_active_worker = verify_active_worker
     guardian.read_active_policy = read_active_policy
     require(guardian.__name__ not in sys.modules, "unexpected preexisting active custody module")

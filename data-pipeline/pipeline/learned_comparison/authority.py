@@ -9,6 +9,7 @@ from hashlib import sha1, sha256
 from functools import lru_cache
 from importlib.machinery import PathFinder
 from pathlib import Path
+import os
 import platform
 import re
 import subprocess
@@ -31,6 +32,7 @@ _REQUIRED_FILES = frozenset({
     "docs/design/features/method-extension/registration-amendment-911.md",
     "docs/design/features/method-extension/registration-amendment-912.md",
     "docs/design/features/method-extension/registration-amendment-913.md",
+    "docs/design/features/method-extension/registration-amendment-914.md",
     "docs/contracts/schemas/softqp-learning-protocol.schema.json",
     "docs/contracts/schemas/softqp-learning-split.schema.json",
 }) | frozenset(
@@ -200,6 +202,91 @@ def _head(root):
     return result.stdout.strip()
 
 
+def _loose_head(root):
+    """Read an ordinary loose HEAD, falling back to Git for other layouts."""
+    git = root / ".git"
+    try:
+        c._refuse_reparse(git)
+        if not git.is_dir() or (git / "commondir").exists():
+            return None
+        c._refuse_reparse(git / "HEAD")
+        raw = (git / "HEAD").read_bytes()
+        if not re.fullmatch(rb"(?:[0-9a-f]{40}|ref: refs/heads/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)\r?\n?", raw):
+            return None
+        head = raw.decode("ascii").rstrip("\r\n")
+        if _hex(head, 40):
+            return head
+        match = re.fullmatch(r"ref: (refs/heads/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)", head)
+        if not match:
+            return None
+        ref = git.joinpath(*match.group(1).split("/"))
+        for part in ref.relative_to(git).parents:
+            c._refuse_reparse(git / part)
+        c._refuse_reparse(ref)
+        if not ref.is_file():
+            return None
+        raw = ref.read_bytes()
+        return raw[:40].decode("ascii") if re.fullmatch(rb"[0-9a-f]{40}\r?\n?", raw) else None
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
+def _git_snapshot(root, commit):
+    """Bind the ordinary repository metadata and local object storage."""
+    git = root / ".git"
+    try:
+        c._refuse_reparse(git / "config")
+        config = (git / "config").read_bytes()
+        if re.search(rb"(?im)^\s*\[(?:extensions|include|includeif)(?:\s|\])|"
+                     rb"^\s*worktree\s*=|^\s*bare\s*=\s*(?:true|yes|on|1)\b", config):
+            return None
+        paths = [root, git, git / "config", git / "objects"]
+        if (git / "objects/info/alternates").exists() or (git / "commondir").exists():
+            return None
+        loose = git / "objects" / commit[:2] / commit[2:]
+        pack = git / "objects/pack"
+        if loose.is_file():
+            paths.append(loose)
+        elif pack.is_dir():
+            paths.extend(sorted(pack.iterdir()))
+            if not any(p.suffix == ".pack" for p in paths):
+                return None
+        else:
+            return None
+        result = []
+        for path in paths:
+            c._refuse_reparse(path)
+            stat = path.stat()
+            result.append((str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns))
+        return tuple(result), sha256(config).hexdigest()
+    except (OSError, ValueError):
+        return None
+
+
+@lru_cache(maxsize=4)
+def _head_admitted(worker, root, initial, snapshot):
+    """Authenticate the worker's first observed loose ref using Git itself."""
+    c.ensure(_head(root) == initial and _git_snapshot(root, initial) == snapshot, "I1 source commit differs")
+    return initial
+
+
+def _current_head(root, worker):
+    config_keys = (value for name, value in os.environ.items() if name.startswith("GIT_CONFIG_KEY_"))
+    overrides = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CONFIG_GLOBAL",
+                 "GIT_CONFIG_SYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_OBJECT_DIRECTORY")
+    ordinary = not any(name in os.environ for name in overrides) and all(
+        key.lower().startswith(("credential.", "http.")) for key in config_keys)
+    if not hasattr(worker, "hold_git_paths") or not ordinary or not (sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode):
+        return _head(root)
+    observed = _loose_head(root)
+    snapshot = _git_snapshot(root, observed) if observed is not None else None
+    if snapshot is None:
+        return _head(root)
+    worker.hold_git_paths(root, [Path(row[0]) for row in snapshot[0]])
+    c.ensure(_git_snapshot(root, observed) == snapshot, "Git metadata changed during custody acquisition")
+    return _head_admitted(worker, root, observed, snapshot)
+
+
 def _literal_git_file(root, revision, path):
     return subprocess.run(["git", "--no-replace-objects", "-C", str(root), "show", f"{revision}:{path}"],
                           capture_output=True, check=False, timeout=10)
@@ -269,15 +356,16 @@ def _committed_in_worker(worker, root, commit, files):
 
 
 def _sources(lock, trust, *, verify_committed=False):
-    c.ensure(_head(trust.product_root) == lock["product_commit"]
-             and _head(trust.engine_root) == lock["engine_commit"], "I1 source commit differs")
+    worker = sys.modules.get("softqp_runtime_custody")
+    head_worker = worker if not getattr(trust, "fixture_only", True) and hasattr(worker, "matched_product_sources") else None
+    c.ensure(_current_head(trust.product_root, head_worker) == lock["product_commit"]
+             and _current_head(trust.engine_root, head_worker) == lock["engine_commit"], "I1 source commit differs")
     files = lock["files"]
     c.ensure(type(files) is dict and _REQUIRED_FILES <= files.keys(), "incomplete I1 source map")
     # The scientific worker holds verified source files open with Windows
     # write/delete sharing denied. Reuse only exact live identities from that
     # custody scope. Every other locked file still receives a fresh byte check.
     matched = set()
-    worker = sys.modules.get("softqp_runtime_custody")
     if (not trust.fixture_only and worker is not None and hasattr(worker, "matched_product_sources") and sys.flags.isolated
             and sys.flags.no_site and sys.flags.dont_write_bytecode):
         try:

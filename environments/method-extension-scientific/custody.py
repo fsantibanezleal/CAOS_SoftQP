@@ -126,6 +126,7 @@ class HeldInventory:
         self.bound = {}
         self.roots = {}
         self.selected_roots = {}
+        self.git_paths = {}
         self.owner_pid = os.getpid()
         self.owner_thread = threading.get_ident()
         self.live = True
@@ -142,6 +143,26 @@ class HeldInventory:
         self.require_owner()
         self.live = False
         return self.stack.__exit__(*exception)
+
+    def hold_git_paths(self, root, paths):
+        """Hold ordinary Git metadata and object files against writes or deletion."""
+        self.require_owner()
+        root = Path(root).resolve(strict=True)
+        git = root / ".git"
+        nodes = {root, git}
+        for path in map(Path, paths):
+            require(path == root or path.is_relative_to(git), "Git custody path escaped")
+            nodes.add(path)
+            if path != root:
+                nodes.update(parent for parent in path.parents if parent == root or parent.is_relative_to(git))
+        for path in sorted(nodes, key=lambda p: len(p.parts)):
+            if path not in self.git_paths:
+                handle = hold_handle(path, directory=path.is_dir())
+                self.stack.callback(windows_files().CloseHandle, handle)
+                info = path.stat()
+                self.git_paths[path] = (info.st_dev, info.st_ino)
+            info = path.stat()
+            require((info.st_dev, info.st_ino) == self.git_paths[path], "Git custody identity changed")
 
     def check(self, root, kind, expected, *, selected=False, hold_directories=True):
         directories = set()
