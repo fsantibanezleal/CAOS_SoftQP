@@ -43,6 +43,7 @@ def test_protocol_requires_exact_scientific_exclusions(bundle, mutation):
     payload = copy.deepcopy(documents["protocol"]["payload"])
     payload.update(status="registered", source_entropy_prefix=list(c.SOURCE_ENTROPY_PREFIX))
     payload["old_exclusions"].append(c._FAILED_906_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_907_MANIFEST)
     if mutation == "missing":
         payload["old_exclusions"].pop()
     elif mutation == "duplicate":
@@ -50,7 +51,7 @@ def test_protocol_requires_exact_scientific_exclusions(bundle, mutation):
     elif mutation == "foreign":
         payload["old_exclusions"][-1] = "0" * 64
     elif mutation == "fixture":
-        payload["old_exclusions"].pop()
+        del payload["old_exclusions"][-2:]
         payload["source_entropy_prefix"] = [20261105, 903]
     context = SimpleNamespace(**{**vars(context), "allow_fixture": mutation == "fixture",
                                  "protocol_sha256": c.digest(c.canonical_bytes(payload))})
