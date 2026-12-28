@@ -32,7 +32,7 @@ from . import generation_validation_cache as _pure_cache
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "docs/contracts/schemas"
 DESIGN_MANIFEST_SHA256 = "e098010809f8b4cbb57f04e70279bf0b3f4aa90994be8a1ae022bbb52a4c7fb0"
-SOURCE_ENTROPY_PREFIX = (20261105, 906)
+SOURCE_ENTROPY_PREFIX = (20261105, 907)
 KINDS = tuple(
     "learning-" + s
     for s in (

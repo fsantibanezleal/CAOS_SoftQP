@@ -465,3 +465,42 @@ def test_published_exact_rejects_case_alias(tmp_path):
     assert g._read_published_exact(tmp_path, ref) == b"original"
     with pytest.raises(c.ContractError, match="case|alias"):
         g._read_published_exact(tmp_path, {**ref, "path": "source.json"})
+
+
+def test_fresh_stage_rechecks_bytes_without_durable_rewrites(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    write = g._durable_write
+    rewrites = []
+
+    def observed(path, raw, **kwargs):
+        if "artifacts" in path.parts and kwargs.get("overwrite"):
+            rewrites.append(path)
+        return write(path, raw, **kwargs)
+
+    monkeypatch.setattr(g, "_durable_write", observed)
+    assert fixture.run()["complete"]
+    assert not rewrites
+
+
+def test_fresh_stage_refuses_changed_bytes_after_graph_validation(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    check = g._check_campaign_result
+    read = g.i1._read
+    validated = False
+
+    def checked(*args, **kwargs):
+        nonlocal validated
+        refs = check(*args, **kwargs)
+        validated = True
+        return refs
+
+    def changed(root, path, expected):
+        if validated and root.name == "artifacts":
+            raise c.ContractError("changed staged bytes")
+        return read(root, path, expected)
+
+    monkeypatch.setattr(g, "_check_campaign_result", checked)
+    monkeypatch.setattr(g.i1, "_read", changed)
+    with pytest.raises(c.ContractError, match="changed staged bytes"):
+        fixture.run()
+    assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
