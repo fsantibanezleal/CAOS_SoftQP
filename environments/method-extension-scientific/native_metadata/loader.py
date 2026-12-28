@@ -658,13 +658,13 @@ class Census:
                                 and not attrs & 0x400 and type(file_id) is int and 0 <= file_id < 2**64
                                 and type(eof) is int and 0 <= eof <= 8 * 2**30,
                                 "native expected namespace alias or identity differs")
-                        raw = _expected_name(name, file_id, eof, attrs)
+                        raw = _expected_entry(i, name, file_id, eof, attrs)
                         count += 1
-                        name_bytes += len(raw) - 24
+                        name_bytes += len(raw) - 32
                         require(count + 16 <= MAX_OBJECTS and name_bytes + 4096 <= MAX_NAME_BYTES,
                                 "native expected namespace exceeds bound")
                         folded.add(name.casefold())
-                        encoded.append(struct.pack("<Q", i) + raw)
+                        encoded.append(raw)
             require(count <= MAX_OBJECTS and name_bytes <= MAX_NAME_BYTES, "native expected namespace exceeds bound")
             expected = b"".join(encoded)
             d = (Directory * directories)()
@@ -693,3 +693,9 @@ def _expected_name(name, file_id, eof, attrs):
     raw = name.encode("utf-16-le", "strict")
     require(0 < len(raw) <= 510, "native namespace name exceeds NTFS component bound")
     return struct.pack("<QqII", file_id, eof, attrs, len(raw)) + raw
+
+
+@lru_cache(maxsize=100000, typed=True)
+def _expected_entry(parent_index, name, file_id, eof, attrs):
+    """Cache immutable wire bytes after the caller validates each field."""
+    return struct.pack("<Q", parent_index) + _expected_name(name, file_id, eof, attrs)
