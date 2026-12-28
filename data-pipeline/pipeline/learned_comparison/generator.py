@@ -1265,9 +1265,10 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit):
                      problem_hashes=problem_hashes, source_records=source_records)
     source, frames = _write_unit(unit, context=staged, protocol_ref=protocol_ref, directory=slot.source_id)
     result = _campaign_result(context, entry, source, frames, problem_hashes, source_records)
+    # The stream writer already fsyncs and verifies each newly created file.
+    # Recheck the complete graph and exact bytes without rewriting it.
     for ref in _check_campaign_result(staged, protocol_ref, slot, entry, result):
-        path = c.safe_path(stage, ref["path"], must_exist=True)
-        _durable_write(path, i1._read(stage, ref["path"], ref["sha256"]), overwrite=True)
+        i1._read(stage, ref["path"], ref["sha256"])
     budget = storage.active()
     proof = None
     if type(budget) is GenerationBudget3:
