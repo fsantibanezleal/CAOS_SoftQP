@@ -33,6 +33,22 @@ The grouped archive distributes the 210 generated inputs and observations
 under CC BY 4.0 with the original code notices. The reproducibility section
 identifies the exact evidence locations for both populations.
 
+The prospective comparison defines 15 authored synthetic families with six
+regimes each and 32 train, eight validation, eight calibration and eight
+test sources per regime. Source identity is the experimental unit. A
+repeated 32-frame trajectory stays in one role. The registered source
+generator is maintained in the product repository under its MIT software
+terms. Its thermal equations are adapted from the attributed MIT
+two-zone model code, using independent synthesized coefficients and forecasts.
+The sparse, finite-rank and active-bound examples are authored numerical
+test populations, not field measurements. There is no calendar sampling
+period. The predictive-control construction uses a 20-step horizon and
+0.2-second time step. The thermal generator uses a separate 16-step
+forecast. Sparse storage retains canonical matrix addresses and exact
+binary64 values, and the physical unit map survives normalization.
+Prior generated sources are excluded through pinned input identities.
+Registration fixes which observed or missing cases can contribute.
+
 The eighteen versioned boundaries below specify how those scientific objects
 move between producers, numerical tools and readers. Tables are generated from
 the actual JSON schemas; the accompanying prose explains the physical semantics
@@ -43,12 +59,19 @@ successful result. A schema example establishes shape, not deployed availability
 Physical units are explicit row/decision metadata where they apply; identifiers,
 hashes, enum states and counts have no physical dimension.
 
-A separate learning-artifact catalog specifies eleven input and output
-boundaries for the developing comparison. Its committed examples exercise
-serialization and admission through provider fixtures. The scientific
-producer, model fitting and solver evaluation for that catalog remain
-pending. The implemented pipeline and the method results below concern
-the eighteen contracts in the scientific catalog.
+The learning exchanges add 32 schema-backed boundaries across legacy
+input and output, streamed sources and features, supervised native
+and training work, frozen models, and held-out evidence. The examples
+exercise strict admission and selected real executable stages with
+excluded data. They provide neither a registered population nor
+trained scientific models. A separate internal marker points to the
+admitted model exports without supplying a new public wire schema.
+The shared learning envelope binds actual bytes, protocol identity,
+provenance and an explicit state. A missing payload stays null and
+retains its reason. Each scientific use reopens the required
+references and checks identity, roles and permitted roots. This
+prevents a valid shape or recomputed checksum from overriding a
+changed split, transform, selected checkpoint or native proof.
 
 \subsection{Deployment case inventory}\label{sec:contract-case-index}
 The case-index contract schema 3.1.0 is produced by the manifest component and
@@ -382,3 +405,24 @@ and a local shape example never serves as proof of a deployed numerical
 lane. This small illustration is separate from the full registered timing
 population and contributes no additional inference to that endpoint.
 \input{generated/contract-softqp-coupled-lesson.tex}
+
+\input{learning-input-contracts.tex}
+\input{learning-evidence-contracts.tex}
+
+\subsection{Internal model export marker}\label{sec:learning-result-marker}
+The training and calibration export layer seals a model result in an
+internal \path|softqp.r4.learning-result/2| marker. The seal writer
+validates the unchanged custody of the fit and the available process
+and storage limits. The export consumer opens available, missing or
+failed references against the expected scope. File, reference and
+state identities carry no physical unit. A checkpoint's numeric scales
+and resource observations remain in the separately typed artifacts.
+The marker only points to the validated outcome of export and has no
+standalone JSON Schema. A missing marker supplies no available result.
+If an export stops after starting a numeric write, the owned rollback
+removes the partial marker rather than satisfying the consuming lookup
+with a success state. Software tests exercise both model families,
+bad digest, stale custody, quota refusal and partial export. These
+controls show that serialization and publication of a reference are
+separate from the acceptance of a trained scientific model.
+Every accepted marker still refers to independent numeric evidence.

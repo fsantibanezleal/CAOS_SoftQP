@@ -2,14 +2,14 @@
   "metadata": {
     "upload_type": "publication",
     "publication_type": "report",
-    "title": "Seven Methods for Soft-Constraint Quadratic Programming: Contracts and Two Negative Timing Studies",
+    "title": "Soft-Constraint Quadratic Programming: Twelve Implementations and Two Negative Timing Studies",
     "creators": [
       {
         "name": "Santibáñez-Leal, Felipe",
         "orcid": "0000-0002-0150-3246"
       }
     ],
-    "description": "<p>Soft constraints price departures from selected operating preferences while preserving immutable physical limits. We describe a reproducible convex quadratic optimization system that makes the original objective, physical units, method compatibility and numerical evidence inspectable. Seven implemented paths cover explicit slack lifting, published generalized projection, side-specific DAQP weights, a fixed FlexQP reconstruction, ElastiQP, a side-specific interval proximal update and a directional disjoint group-peak update. Eighteen versioned contracts connect synthetic input generation, native execution, independent original-space evaluation, local request/result exchange and verified static presentation. Fifteen authored or source-faithful model cases exercise scalar semantics, mixed hard/soft policy, sparse structure, predictive control and building energy. A separate registered computation contains 456 seeded instances, retaining 11592 accepted and 7560 incompatible measured observations across 600 timing cells with recorded counts, medians and interquartile ranges. Its 168-pair held-out median relative cold end-to-end reduction is 0.499839%, with a 95% seed-cluster interval from -3.291967% to 3.944835%. A second computation retains all 210 grouped repeated-forecast inputs and 7770 raw observations. Its complete 144-member held-out primary score is -212.449875%, with interval limits -225.336618% and -192.873759%, including 9 failed pairs. Neither registered ten-percent improvement criterion is established. Equivalent formulations, physical covariance, objective/dual checks and retained failure states distinguish mathematical agreement from elapsed-time advantage. The system supports transparent research and development; the synthetic evidence does not establish operational safety, measured field benefit or algorithmic priority.</p><p>Editable LaTeX sources and code: <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP/tree/1860d9ad94352999adbcbd364b8a3a015948ed32/manuscripts/soft-constraint-study\">CAOS_SoftQP</a>. Native engine: <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP_Engine\">CAOS_SoftQP_Engine</a>. Complete grouped evidence: <a href=\"https://doi.org/10.5281/zenodo.23875194\">dataset</a>.</p>",
+    "description": "<p>Soft constraints price departures from selected operating preferences while preserving immutable physical limits. This report describes a reproducible convex quadratic optimization system with original-objective, physical-unit, compatibility and numerical checks. Seven paths cover explicit slack lifting, generalized projection, side-specific DAQP weights, a fixed FlexQP reconstruction, ElastiQP, a side-specific interval proximal update and a directional disjoint group-peak update. Five further implementations use Clarabel, ProxQP, PIQP, learned initial primal and dual vectors for OSQP, and graph-predicted working sets for DAQP. Their software checks do not establish performance or learned generalization. Versioned contracts connect synthetic input generation, native execution, independent original-space evaluation, local exchange and verified static presentation. Fifteen authored or source-faithful cases exercise scalar semantics, mixed hard and soft policy, sparse structure, predictive control and building energy. The first registered study retains 456 seeded instances, 11592 accepted and 7560 incompatible observations across 600 timing cells. Its 168-pair held-out median relative cold end-to-end reduction is 0.499839%, with 95% seed-cluster limits from -3.291967% to 3.944835%. The second retains 210 grouped repeated-forecast inputs and 7770 raw observations. Its 144-member held-out primary score is -212.449875%, with limits -225.336618% and -192.873759%, including 9 failed pairs. Neither ten-percent improvement criterion is established. The synthetic evidence does not establish operational safety, field benefit or algorithmic priority.</p><p>Editable LaTeX sources and code: <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP/tree/e6dd9b83b94ca3dcf4639607feceb595e1fec873/manuscripts/soft-constraint-study\">CAOS_SoftQP</a>. <a href=\"https://github.com/fsantibanezleal/CAOS_SoftQP_Engine\">Native engine</a>. <a href=\"https://doi.org/10.5281/zenodo.23875194\">Grouped dataset</a>.</p>",
     "keywords": [
       "quadratic programming",
       "soft constraints",
@@ -21,8 +21,8 @@
     "license": "cc-by-4.0",
     "language": "eng",
     "version": "0.01.003",
-    "publication_date": "2026-11-10",
-    "version_notes": "Corrected native report. Includes exact fixed-workspace FlexQP equations and limits, source provenance and all 600 retained timing cells. The registered timing conclusions remain negative.",
+    "publication_date": "2026-12-16",
+    "version_notes": "Expands the technical report to twelve implementations, current data contracts and learning interfaces. The two completed timing studies retain their negative results. The five additional paths have software checks only.",
     "related_identifiers": [
       {
         "identifier": "10.5281/zenodo.23875194",

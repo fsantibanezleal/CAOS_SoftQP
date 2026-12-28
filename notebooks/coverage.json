@@ -15,6 +15,22 @@
     "M-6": [
       "01-soft-constraint-decisions/03-matching-published-methods.ipynb"
     ],
+    "M-7": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "M-8": [
+      "02-matching-solver-initialization/02-proximal-dispatch-prices.ipynb",
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "M-9": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "L-1": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "L-2": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
     "BS-1": [
       "01-soft-constraint-decisions/04-testing-the-computational-claim.ipynb"
     ],
@@ -76,6 +92,102 @@
     ],
     "softqp-coupled-lesson": [
       "01-soft-constraint-decisions/05-directional-group-peaks.ipynb"
+    ],
+    "learning-protocol": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-problem": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-dataset": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-split": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-features": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-stream-source": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-stream-frame": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-feature-stream": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-checkpoint": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-stream-checkpoint": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-training-run": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-frozen-inference": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-inference-preprocessing": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-evaluation-model-bundle": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-labels": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-stream-labels": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-native-run": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-calibration": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-stream-calibration": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-evaluation-model-failure": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-evaluation-model-roster": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-method-result": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "learning-evaluation": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "learning-export-index": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "test-slot-index": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "test-input-projection": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "test-native-run": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "test-native-attempt": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "test-native-proof": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "learning-heldout-trial-receipt": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "candidate-trial-receipt": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "candidate-export": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
     ]
   },
   "stages": {
@@ -102,6 +214,39 @@
       "01-soft-constraint-decisions/02-preserving-control-integrity.ipynb",
       "01-soft-constraint-decisions/03-matching-published-methods.ipynb",
       "01-soft-constraint-decisions/05-directional-group-peaks.ipynb"
+    ],
+    "learning-generate": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-preflight": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-phase": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-train": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-freeze-models": [
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb"
+    ],
+    "learning-native-labels": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-calibrate": [
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
+    ],
+    "learning-heldout": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "learning-time": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "learning-export": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
+    ],
+    "learning-recover": [
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb"
     ]
   },
   "packages": {
@@ -110,7 +255,12 @@
       "01-soft-constraint-decisions/02-preserving-control-integrity.ipynb",
       "01-soft-constraint-decisions/03-matching-published-methods.ipynb",
       "01-soft-constraint-decisions/04-testing-the-computational-claim.ipynb",
-      "01-soft-constraint-decisions/05-directional-group-peaks.ipynb"
+      "01-soft-constraint-decisions/05-directional-group-peaks.ipynb",
+      "02-matching-solver-initialization/01-signed-conic-multipliers.ipynb",
+      "02-matching-solver-initialization/02-proximal-dispatch-prices.ipynb",
+      "02-matching-solver-initialization/03-matching-piqp-backends.ipynb",
+      "02-matching-solver-initialization/04-learning-osqp-initialization.ipynb",
+      "02-matching-solver-initialization/05-predicting-daqp-working-sets.ipynb"
     ]
   }
 }

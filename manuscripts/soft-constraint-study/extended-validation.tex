@@ -1,0 +1,58 @@
+\subsection{Independent acceptance of extended comparison states}\label{sec:extended-validation}
+The extended evaluator begins with the original coefficients and recovers
+the physical decision and signed interval dual from each backend's
+lifted response. It calculates violations and objective from the source
+representation. Let \(\bar y\) be the repaired version of the raw dual
+\(y\), obtained by zeroing absent-side multipliers, clipping pure linear
+separable duals, and reducing a pure linear group polar mass when it
+exceeds its admissible budget. For \(v\in\{y,\bar y\}\) define
+\begin{align}
+ k(v)&=\frac{\norm{Px+q+A^\top v}}
+ {\max(1,\norm{Px},\norm{q},\norm{A^\top v})},\\
+ K&=\max\{k(y),k(\bar y)\},\qquad
+ D=\frac{\norm{y-\bar y}}{\max(1,\norm{y})},\\
+ H&=\max_{i\in\mathcal H}\max(v_{L,i},v_{U,i}),\qquad
+ G=\frac{|F(x)-F_{\rm ref}|}{\max(1,|F_{\rm ref}|)}.
+\end{align}
+Here \(F(x)\) is the objective and \(F_{\rm ref}\) the median
+objective of the agreed tight references. The empty hard-row
+maximum in this numerical predicate is zero. The physical
+reader still distinguishes an absent row unit from a measured
+zero error. The defining row units and conversion rules
+in Section~\ref{sec:notation} accompany the hard-row test,
+whose scalar is a maximum over registered numeric coordinates.
+
+For each row or group, let \(\phi\) be its penalty, \(s_B\) the
+support of the original interval at the repaired dual, \(c^*\)
+the conjugate contribution and \(\xi\) the dot product of the
+repaired dual with the original row value or values. The
+normalized defect is
+\begin{equation}\label{eq:extended-fenchel}
+ d(\phi,s_B,c^*,\xi)=
+ \frac{|\phi+s_B+c^*-\xi|}{\max(1,|\phi|,|s_B|,|c^*|,|\xi|)} .
+\end{equation}
+The metric \(F\) for this test is the largest block defect,
+and \(F_{\mathrm{all}}\) applies \(d\) to the componentwise
+sum of those block terms. The same symbol without an argument
+denotes the test metric in this subsection. The group epigraph
+also requires signed directional multipliers, recovered peak
+value, epigraph stationarity and complementarity. A small
+aggregate defect cannot compensate for a local violation.
+The candidate construction uses \(H,G\leq 10^{-6}\),
+\(K,F,F_{\mathrm{all}}\leq10^{-5}\) and \(D\leq10^{-7}\).
+The tight native reference and label checks are separate.
+
+Exact success flags are required before rational or floating-point
+checks can accept a numerical state. The OSQP, native splitting and
+FlexQP routes require the accepted status 1. The DAQP routes admit
+1 and 2, the ElastiQP and Clarabel routes require their exact solved
+status, and ProxQP and PIQP require their own solved enumerators.
+A status, absent vector or candidate direction is insufficient by
+itself to establish a certificate. An exact public recession proof
+checks the admitted rational or binary64 dyadic coefficients and
+enforces the curvature, anchor and recession conditions without
+rounding a forbidden sign away. Software tests include strict
+number admission, nonrepresentable transforms, checked side and
+group recovery, and irrelevant or counterfeit ownership evidence.
+These checks exercise the boundaries even when the full numerical
+population and trained-model acceptance remain open.

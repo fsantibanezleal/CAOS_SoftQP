@@ -15,5 +15,21 @@ and checks the live site (`scripts/check_live.py`). It never rebakes, trains or 
    certificate; enforce HTTPS once it is issued:
    `gh api -X PUT repos/<owner>/<repo>/pages -F https_enforced=true`
 
-Without a custom domain the site is a project page at `https://<owner>.github.io/<repo>/`, and the deploy builds
-with that base path.
+## Product binding
+
+The public product address is `https://softqp.fasl-work.com/`. Its DNS record is
+`CNAME softqp -> fsantibanezleal.github.io` under `fasl-work.com`; the repository's
+Pages custom-domain value is `softqp.fasl-work.com`. The committed
+`frontend/public/CNAME` selects the root build base `/` in the deployment workflow.
+The hosting origin is infrastructure, not an alternative public product address.
+
+The selected host is GitHub Pages because this public application serves bounded
+static artifacts and verifies replay or locally executed native results. It has no
+resident inference service, secret-bearing endpoint, upload processing or server
+state that requires a VPS. Native scientific generation, training and evaluation
+run offline and never in CI or the deployment workflow.
+
+DNS resolution and a configured Pages hostname are setup conditions. Acceptance
+also requires an issued certificate, enforced HTTPS, the exact released build
+identity, working root/deep routes and actual deployed browser/data checks. A
+certificate request in progress is not an accepted deployment.

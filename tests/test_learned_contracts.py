@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import runpy
 import struct
+from types import SimpleNamespace
 import pytest
 from pipeline.learned_comparison import contracts as c
 
@@ -34,6 +35,41 @@ def refuse(document, context, label):
         c.read_artifact(path, context, expected_sha256=c.digest(raw))
     assert path.read_bytes() == raw
     path.unlink()
+
+
+@pytest.mark.parametrize("mutation", ["valid", "missing", "duplicate", "foreign", "fixture"])
+def test_protocol_requires_exact_scientific_exclusions(bundle, mutation):
+    context, documents, _ = bundle
+    payload = copy.deepcopy(documents["protocol"]["payload"])
+    payload.update(status="registered", source_entropy_prefix=list(c.SOURCE_ENTROPY_PREFIX))
+    payload["old_exclusions"].append(c._FAILED_906_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_907_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_908_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_909_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_910_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_911_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_912_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_913_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_914_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_915_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_916_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_917_MANIFEST)
+    if mutation == "missing":
+        payload["old_exclusions"].pop()
+    elif mutation == "duplicate":
+        payload["old_exclusions"].append(c._FAILED_906_MANIFEST)
+    elif mutation == "foreign":
+        payload["old_exclusions"][-1] = "0" * 64
+    elif mutation == "fixture":
+        del payload["old_exclusions"][-12:]
+        payload["source_entropy_prefix"] = [20261105, 903]
+    context = SimpleNamespace(**{**vars(context), "allow_fixture": mutation == "fixture",
+                                 "protocol_sha256": c.digest(c.canonical_bytes(payload))})
+    if mutation in ("valid", "fixture"):
+        c._protocol(payload, context, {})
+    else:
+        with pytest.raises(c.ContractError, match="historical exclusion identity"):
+            c._protocol(payload, context, {})
 
 
 @pytest.mark.parametrize("kind", c.KINDS)
@@ -208,6 +244,7 @@ def test_adversarial_problem_mutations(bundle, mutation):
     [
         "heldout-fit",
         "split-relabel",
+        "split-entropy",
         "parent-overlap",
         "reordered-feature",
         "normalizer-test",
@@ -220,13 +257,15 @@ def test_adversarial_problem_mutations(bundle, mutation):
 def test_adversarial_split_and_features_mutations(bundle, mutation):
     context, docs, _ = bundle
     doc = copy.deepcopy(
-        docs["split"] if mutation in ["heldout-fit", "split-relabel", "parent-overlap"] else docs["features"]
+        docs["split"] if mutation in ["heldout-fit", "split-relabel", "split-entropy", "parent-overlap"] else docs["features"]
     )
     p = doc["payload"]
     if mutation == "heldout-fit":
         p["fit_source_ids"].append("fixture-source-test")
     elif mutation == "split-relabel":
         p["assignments"][0]["split"] = "train"
+    elif mutation == "split-entropy":
+        p["entropy_prefix"] = [20261105, 904]
     elif mutation == "parent-overlap":
         p["assignments"][0]["parent_id"] = p["assignments"][1]["parent_id"]
     elif mutation == "reordered-feature":

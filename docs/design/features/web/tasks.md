@@ -4,6 +4,8 @@ The shared shell and structured executive data precede page rendering; route and
 
 ## Dependency sequence
 
+The executive schema2.1 adoption binds WB-002, WB-003 and WB-009 to `tests/adversarial/test_executive_schema_adoption.py`: malformed data, absent installed schema and an unsupported causal weight note must fail before rendering can be accepted. The installed shell and the real declared executive document are validated together.
+
 | Unit | Requires | Requirements | Implementation responsibility | Production and test files |
 |---|---|---|---|---|
 | W1 | None | [WB-007](requirements.md), [WB-012](requirements.md), [WB-013](requirements.md) | Author sourced bilingual executive data and themed finite illustrations | `content/executive.json`; `frontend/src/content/executive.test.ts`; `scripts/check_svg_animation.py` |

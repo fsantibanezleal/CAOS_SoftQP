@@ -1,0 +1,90 @@
+\subsection{Matched comparison for the additional solvers and initializers}\label{sec:extended-protocol}
+The prospective protocol compares compatible executions on the same original
+physical frame, sparse inputs, objective, numerical acceptance policy and
+hard rows. The design distinguishes symmetric separable interval prices,
+asymmetric separable prices and disjoint group-peak prices. Each
+representation is reconstructed from the original coefficients. The
+directional method additionally admits an exact normalized symmetric
+singleton conversion where specified. DAQP's working-set route requires
+supported positive curvature. Deep FlexQP weights are unavailable. The
+fixed-parameter reconstruction is restricted to its admitted finite pure
+linear penalty domain. Methods that cannot express the original objective
+remain incompatible with an explicit reason. Missing data or weights
+leave an eligible slot unavailable. These are different denominators.
+
+For each compatible frame-method combination two warmup observations
+precede five measured repetitions. A repetition holds the same solver
+settings, uses one numerical thread, and begins from a fresh backend
+instance. Learned, cold and previous-state members of each solver trio
+use identical stopping policies and representations. The two previous
+routes preserve only the prior accepted vector or working set for the
+same contiguous control trajectory and repetition. They do not preserve
+factors or a solver workspace. The first frame and a frame after an
+observed failed predecessor start cold. An unknown predecessor after
+interruption yields an explicit failure. Method order uses registered
+rotations generated from entropy components
+\((20261105,41110,f,r,u,p,j)\), for family, regime, source,
+phase and repetition indices \(f,r,u,p,j\).
+
+The monotonic parent clock covers release of the request until the checked outcome
+arrives. It includes mandatory raw-input validation, frame
+decoding, sparse or graph construction, feature formation, inference and
+initialization as applicable, native setup and solve, repair attempts,
+recovery and original-space acceptance. A ten-second parent-observed
+deadline includes the whole released trial. Late native success cannot
+supply accepted cost. Separate clocks report backend setup and inner
+solve, which omit work included in the full interval. One persistent
+numerical worker on the pinned Windows CPU profile preloads admitted heads.
+Actual cold process verification, numerical imports and model loading are
+observed before the trial permit and owned under the process-tree limits.
+The full comparison has a 24-hour deadline, 4~GiB combined process-tree
+memory, 4~GiB output and at least 20~GiB free storage at preflight.
+The per-trial deadline cannot establish feasibility for the complete
+schedule. Total elapsed time, sustained throughput and memory at scale
+therefore remain empirical questions.
+
+The design expects 35,328 method-frame statuses, 7,488 control-frame
+statuses and 101 untimed diagnostic target/seed keys. It anticipates
+134,640 measured method repetitions, 36,760 measured control repetitions
+and 68,560 warmups. These are expected key counts. Loss of a trial or
+oracle preserves its slot, and missing or unverifiable costs cannot enter
+a matched effect. The tight reference ensemble independently checks stock
+OSQP, Clarabel and PIQP, including numerical agreement in original space
+before taking a reference objective. The tests for these controls and
+the accepted native statuses are described in Section~\ref{sec:validation}.
+
+For compatible source \(u\), method \(a\) and seed \(s\), let
+\(t_{a,s,u,f,j}\) be the positive accepted full cost of measured
+repetition \(j\) on frame \(f\). The trajectory total and matched
+relative reduction are
+\begin{equation}\label{eq:extended-paired-reduction}
+ T_{a,s,u}=\sum_f\median_{j=1,\ldots,5} t_{a,s,u,f,j},
+ \qquad R_{a,s,u}=1-\frac{T_{a,s,u}}{T_{\mathrm{cold},0,u}} .
+\end{equation}
+The baseline is the corresponding cold OSQP or DAQP source total at
+its deterministic seed slot. Equal weight is assigned to network seed
+and family, then to regimes within family and sources within regime.
+The two effects have separate crossed, stratified bootstrap intervals.
+The 10,000 bootstrap draws resample three seeds and then eight ordered
+sources within each fixed stratum, sharing each source draw across the
+resampled seeds. The joint protocol uses type-7 quantiles at 0.0125 and
+0.9875. An acceleration criterion requires its lower bound to exceed
+0.10 and the corresponding numerical scope to be complete. Required
+missing, duplicate, nonpositive or nonfinite durations and oracle
+failures leave the affected estimate undefined. The cross-family
+matrix and diagnostic coverage are evaluated independently of this
+matched statistic.
+
+For batch sizes \(B\in\{1,10,100\}\), a separate descriptive estimate
+adds cold startup \(T_{\mathrm{ready}}\) once to the cohort mean of
+steady frame medians \(\bar T\):
+\begin{equation}\label{eq:extended-amortization}
+ \bar T_B=\bar T+T_{\mathrm{ready}}/B .
+\end{equation}
+The cohort is fixed before reading held-out payloads. A missing first
+contact setup duration or applicable launch observation leaves the
+amortized cost undefined with its observed counts. If the cohort
+mixes worker generations without one applicable startup duration,
+it retains each startup record separately. This descriptive cost
+includes the actual preload configuration and does not modify the
+matched learning effects in Equation~\eqref{eq:extended-paired-reduction}.

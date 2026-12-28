@@ -3,10 +3,40 @@
   "title_support": [
     "tab:main-results",
     "fig:original-effect",
-    "fig:coupled-population"
+    "fig:coupled-population",
+    "tab:separable-dimensions",
+    "tab:directional-family"
   ],
   "claims": {
     "BS-1": "sec:separable",
     "BS-2": "sec:directional"
+  },
+  "study_support": {
+    "BS-1": {
+      "method": "04-separable.tex",
+      "study": "14-separable-study.tex",
+      "figures": [
+        "fig:original-effect", "fig:scalar-objective", "fig:cold-times",
+        "fig:conditioning", "fig:stream-reuse", "fig:separable-seed-effects",
+        "fig:separable-cost-parts"
+      ],
+      "tables": [
+        "tab:separable-dispositions", "tab:separable-seeds",
+        "tab:separable-clocks", "tab:separable-dimensions"
+      ]
+    },
+    "BS-2": {
+      "method": "05-directional.tex",
+      "study": "15-directional-study.tex",
+      "figures": [
+        "fig:coupled-states", "fig:coupled-population", "fig:coupled-formulations",
+        "fig:directional-lesson", "fig:directional-family-effects",
+        "fig:directional-reference-choice"
+      ],
+      "tables": [
+        "tab:directional-family", "tab:directional-baselines",
+        "tab:directional-method-states", "tab:directional-policies"
+      ]
+    }
   }
 }

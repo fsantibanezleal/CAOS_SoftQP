@@ -1,0 +1,744 @@
+\section{Directional group peaks: dual recovery and complete forecasts}\label{sec:directional-evidence}
+
+\subsection{Directional support and epigraph consistency}\label{sec:directional-epigraph-proof}
+
+The directional group construction separates an allowed comfort
+region from the cost of the worst normalized departure over its
+declared member rows. This differs from pricing every violation
+independently. Two original rows can tie after directional scaling
+while expressing different quantities in physical units. The
+group threshold introduced in Section~\ref{sec:directional}
+assigns one peak unit within that group. Distinct groups can have
+distinct units and prices because their objective contributions
+are converted to a common cost unit. The geometry matters to
+both the primal and dual comparisons. A solver that treats each
+row independently can agree on a scalar example and still solve
+the wrong grouped objective when two departures compete.
+
+For group \(g\), put \(v^+_{i}=c_{U,i}(A_i x-u_i)\)
+and \(v^-_{i}=c_{L,i}(\ell_i-A_i x)\) on their finite sides.
+The maximum \(M_g(x)=\max(0,\{v^+_i\},\{v^-_i\})\)
+is a convex function of \(x\). Nonnegative linear and quadratic
+coefficients make \(a_g t+b_g t^2/2\) nondecreasing for \(t\geq0\).
+The epigraph program in \(t_g\) consequently has the same minimized
+objective over \(x\), with a tight feasible choice \(t_g=M_g(x)\).
+To recover the reported group certificate, let
+\(\lambda^+_i,\lambda^-_i\geq0\) be multipliers for
+\(v^+_i\leq t_g\) and \(v^-_i\leq t_g\), and let
+\(\eta_g\geq0\) multiply \(-t_g\leq0\). Stationarity in \(t_g\)
+and original-row dual recovery give
+\begin{align}\label{eq:directional-epigraph-stationarity}
+ a_g+b_g t_g-\eta_g
+   &=\sum_{i\in I_g}(\lambda^+_i+\lambda^-_i),\\
+ y_i&=c_{U,i}\lambda^+_i-c_{L,i}\lambda^-_i.\nonumber
+\end{align}
+Complementarity multiplies each \(\lambda^\pm_i\)
+by its epigraph slack \(t_g-v^\pm_i\), and multiplies
+\(\eta_g\) by \(t_g\). At positive attained peak,
+\(\eta_g=0\) and positive weights can only occur on
+attaining sides. At zero peak the nonnegativity multiplier
+can absorb a nonzero share of the linear price. This explains
+why \(\sum\lambda=a_g\) would be an incorrect unconditional
+certificate for a group with pure linear price. The
+sign-recovered \(y_i\) also has the physical units of cost
+per original row unit. Equality of the sum of raw one-sided
+weights and the norm of the recovered original multipliers
+requires the stated polarity and scale map, rather than
+being a property of raw backend array indices.
+
+Where opposed signs meet an exact preference equality, a
+positive upper weight and positive lower weight can cancel
+in \(y_i\). The reported original stationarity can then be
+insensitive to a nonphysical raw side decomposition.
+Computing the original-space Fenchel relationship alongside
+epigraph complementarity protects against this aliasing.
+When a side is absent its inequality and weight are omitted.
+Finite view and recovery must agree on this omission,
+since interpreting an absent lower side as a zero lower
+bound would change both the peak and the feasible set.
+The targeted tests include hard rows that remain hard
+even at an otherwise comparable preferred endpoint.
+
+The exact directional row-split representation makes each finite
+side one affine row with a positive-direction violation. For an
+upper side use \(c_{U,i}A_i\) with upper endpoint \(c_{U,i}u_i\).
+For a lower side use \(-c_{L,i}A_i\) with upper endpoint
+\(-c_{L,i}\ell_i\). The former positive violation is \( (v^+_i)_+\),
+and the latter is \( (v^-_i)_+\). Thus a group of these
+one-sided departures has exactly the desired peak.
+The published generalized projection path is run on the
+supported shared-linear price domain \cite{gsp,lew}.
+The algebraic equivalence of the transformed violation map
+holds independently of which price families a specific
+backend implements. An unavailable numerical policy on a
+quadratic price need not be replaced by a linear policy.
+That replacement would price the same physical peak with a
+different objective.
+
+\subsection{Threshold sensitivity and scope}\label{sec:directional-threshold-sensitivity}
+
+For a diagonal positive metric, fixing an admissible
+threshold \(t\) decouples the coordinate minimizations.
+Each residual is restricted to the corresponding directional
+interval \([-t/c_{L,i},t/c_{U,i}]\). The exact proximal
+coordinate is its interval projection, with the effective
+metric and appropriate signed scale. Write \(q_i=c_i|r_i|\)
+for the signed-side magnitude used at the residual \(r_i\),
+and \(d_i=h_i/c_i^2>0\) for the induced weight. The reduced
+univariate objective, up to irrelevant fixed terms, is
+\begin{equation}\label{eq:directional-threshold-energy}
+  J_g(t)= a_g t+\tfrac12 b_g t^2
+   +\tfrac12\sum_{i\in I_g} d_i(q_i-t)_+^2,\qquad t\geq0 .
+\end{equation}
+All \(q_i\) share the peak unit. The weight \(d_i\) has
+objective per squared peak units. The equation is differentiable
+at the breakpoints because the squared hinge has derivative
+zero at its origin. Its derivative on an active set \(Q\)
+of breakpoints strictly above \(t\) is
+\begin{equation}\label{eq:directional-threshold-slope}
+  J'_g(t)=a_g+b_g t-\sum_{i\in Q}d_i(q_i-t).
+\end{equation}
+This relation specifies the candidate scalar root for the
+active prefix and links it to epigraph dual stationarity.
+At a tie \(q_i=t\) the tied terms contribute zero to the
+derivative, so whether a zero-contribution tie belongs to
+the prefix does not change the minimizer. The rule nevertheless
+needs a deterministic comparison in binary64 because adjacent
+thresholds can collapse under rescaling. Inspecting KKT
+evidence in physical coordinates remains distinct from
+assuming the sorted active set was recorded correctly.
+
+For a sorted prefix with derivative crossing, both the numerator
+and denominator have physical interpretations. Raising a scale
+\(c_i\) increases its normalized departure \(q_i\) and reduces
+its metric weight \(d_i\). The combined contribution to the
+numerator is \(h_i|r_i|/c_i\) rather than \(d_i|r_i|\).
+Ignoring the second dependence would change the policy response
+and distort a timing comparison across scales. With strictly
+positive \(b_g\), the scalar problem is strictly convex over its
+whole domain. When \(b_g=0\) and \(a_g>0\), the positive
+price gives an increasing objective after the last breakpoint.
+When both vanish, every threshold at or above the maximum is
+equivalent, and the proximal vector returns its original
+residual where it is unrestricted. In every admitted case
+the strong diagonal displacement term gives a unique vector
+proximal result. Uniqueness of the displayed threshold variable
+is unnecessary.
+
+The coordinatewise argument rests on Cartesian separation of
+interval coordinates and on disjoint group memberships.
+Two overlapping groups would constrain the same residual using
+two thresholds, invalidating independently solved scalar
+subproblems. A dense positive metric couples the residual
+coordinates even when the groups are disjoint. The explicit
+counterexample in Section~\ref{sec:theory} shows that positive
+definiteness alone cannot prove the reduction. The fixed
+metric and admissible relaxed operator can instead be used
+under the attained saddle-point assumption to relate the
+shadow iterate to a primal-dual solution. This covers a
+particular admissible numerical route. It does not prove
+that adaptively varying the metric, changing the active group
+partition or applying arbitrary row transformations yields
+the same iteration or convergence rate \cite{moreau,prox,lions,eckstein,giselsson}.
+
+\subsection{Repeated input design and comparison controls}\label{sec:directional-experiment-detail}
+
+The grouped protocol asks whether keeping original rows and using
+the weighted threshold reduces the complete cost of a repeated
+forecast. The operation is a sequence of 32 input updates with
+fixed structure at each source, not a series of unrelated fresh
+models. Within that sequence the scientific data distinguish
+which vectors can change and which coefficients, curvature,
+group memberships and hard dynamics remain immutable. Three
+observations per compatible policy are measured after a separate
+warmup. The stored median for one policy on one input thus
+represents three complete operations, each covering all 32
+updates. It is not the median of the 32 individual frame times,
+nor a cost for a different horizon or an updated model structure.
+The registered design also retains the oracle outcome separately
+from the timed comparison. This makes a time distribution
+conditional on a valid same-objective reference rather than
+allowing an unreliable oracle to be treated as a favorable
+measurement.
+
+There are sparse and thermal construction families. Sparse
+inputs vary dimensions, condition settings, admissible curvature,
+and exact group topology. They target numerical capacity,
+including semidefinite and ill-conditioned examples when
+specified by the protocol. Thermal inputs represent synthesized
+hourly forecasts, hard initial conditions and dynamic relations,
+heater bounds, and soft comfort intervals. A construction family
+does not imply a particular building exists or a particular
+controlled trajectory was observed. The forecast case count
+refers to independently generated source batches. All 32
+frames within one batch share input ancestry and structural
+state. The independent source-level unit, not the number of
+solves, determines the scope of the cluster inference.
+
+The compared policies include the native directional method,
+compact epigraph runs with default and fixed stock OSQP
+settings, directional row splitting with corresponding
+settings, and direct or proximal DAQP policies where admissible.
+The run explicitly describes linear modeling, automatic
+proximal and forced-proximal variants rather than collapsing
+them under the DAQP name. The dimension, nonzero layout and
+finite-side counts differ among exact representations of the
+same penalty. DAQP's numerical curvature requirements and
+the generalized projection adapter's price support determine
+where each representation reaches a compatible backend.
+An engine that takes a regularized model with changed
+semantics would not be an exact matched baseline. The
+comparison uses the documented proximal option only in its
+registered compatible domain \cite{daqp,daqpprox,gsp}.
+
+The reference oracle's tight stock quadratic solve is
+subject to acceptance in the original model. A frame first
+checks immutable-row departure and original objective. Its
+raw and repaired dual vectors are then each evaluated in
+stationarity. On a group, the local Fenchel relationship
+tests row-unit and scale recovery in the presence of group
+pricing. For the resulting sequence the final acceptance
+of a batch requires all 32 frames to be present and checked.
+This is more stringent than selecting a successful suffix.
+An iteration limit or an absent backend vector can make a
+batch fail even when every vector that was actually returned
+passes its separate numerical checks. That distinction
+accounts for the coexistence of observable batch rejections
+and no failure of the independent KKT calculation on
+returned candidate frames.
+
+The experiment retains compilation, file admission and
+external resource supervision separate from the per-operation
+wall clock, while the latter includes factor preparation,
+all vector updates, native solving and original-space
+reconstruction and evaluation. Compiled competitors are
+preloaded under the same benchmark policy. No observed
+elapsed number should be read as a claim about an
+unmeasured language startup or a hosted web operation.
+A formulation which can be prepared once and reuse its
+matrix may still spend work constructing and validating
+each incoming vector. It can also require new numeric
+work when a changed factor or native operating policy
+demands it. The retained complete timer measures that
+tradeoff without decomposing it causally.
+
+\subsection{Forecast geometry, admissible variation and supervision}\label{sec:directional-input-geometry}
+
+The synthetic sparse and thermal cases represent different
+reasons for repeated optimization. Sparse cases hold an
+abstract hard coordinate box and expose the sensitivity of
+matrix treatment under controlled shape and curvature changes.
+The thermal cases use a physically interpretable sequence
+of weather and energy inputs to preserve the relation between
+hard dynamics and soft preferred temperature. Both use
+original row spaces. The numerical clock then records how
+the matched methods handle those structures without
+remodeling the physical distinction between hard and soft
+behavior.
+
+For sparse cases the decision dimensions are 32 and 96.
+The generator constructs $2n$ soft rows with density 0.1,
+repairing any structurally empty row by inserting its
+specified coordinate entry, then normalizes the row norm.
+It stacks $n$ hard coordinate rows above them. The hard
+box is $[-2,2]^n$ and keeps the base problem's decisions
+bounded in the semidefinite and zero-Hessian cases.
+Groups partition the soft rows into blocks of eight. Lower
+and upper directional factors are separately drawn in
+log coordinates and stored as positive values. Group
+quadratic prices take values zero and one. Base curvature
+spans positive-definite and semidefinite models, with
+geometric diagonal labels one and one thousand. A
+semidefinite Hessian with zeros has infinite ordinary
+condition number, even when its positive diagonal values
+are generated with a finite geometric span. That scope
+distinguishes the description of the generator from an
+inapplicable finite condition number of a singular matrix.
+
+Each forecast frame in the sparse batch changes only the
+linear objective and soft bounds by bounded sinusoidal shifts.
+The hard coordinate box does not change. Write \(P\) for
+the fixed base Hessian and \(q_k\) for the frame-dependent
+linear cost vector. If the lower and upper finite sides of
+one soft row shift by the same amount, its interval width
+is unchanged and no feasible interval is reversed. The
+soft-row movement can still change the active direction
+and which group member defines an optimum's peak.
+A method cannot assume its previous active set remains
+correct just because the working matrix stays unchanged.
+Such settings are a useful test for exact numerical
+preparation reuse.
+
+The two-zone thermal family treats each zone's hour-ahead
+temperature and input heating as separate variables. For
+zone \(z\) and hour \(k\), write \(T_{z,k}\) for
+temperature in degrees Celsius, \(H_{z,k}\) for heat
+in kWh and \(T^\mathrm{ext}_k\) for outside temperature
+in degrees Celsius. The hard dynamics are
+\begin{equation}\label{eq:directional-thermal}
+  T_{z,k+1}
+  = a_zT_{z,k}+b_zH_{z,k}+(1-a_z)T^\mathrm{ext}_k .
+\end{equation}
+Here \(a_z\) is dimensionless retention in the interval
+\([0.88,0.94]\) and \(b_z\) is heat gain in the
+range \([0.22,0.30]\) degrees Celsius per kWh.
+The forecast horizon is either 12 or 24 hourly
+intervals. The thermal initial temperature is a hard
+equality, while heater inputs obey hard bounds of zero
+and six kWh per hour-long interval. Future temperatures
+belong to soft preferred intervals of 21 to 23 degrees
+Celsius. The group contains one zone's future comfort
+rows, with directional severities one on the lower side
+and 1.5 on the upper side. The per-group linear price
+is five synthetic currency units per degree Celsius.
+The optional quadratic price uses the same objective
+unit per squared degree Celsius. Which group represents
+one zone is fixed before any vector updates.
+
+The generation process can change the thermal initial
+condition, outside sequence, and energy unit price
+between forecasts. This changes the affine equality
+right-hand side and linear heating cost without
+asserting that a previous forecast was executed on a
+plant. The recurrence in Equation~\eqref{eq:directional-thermal}
+is a known model input. Weather and temperature values
+have no measurement uncertainty in these generated arrays.
+Physical applicability still depends on unmeasured
+uncertainty about coefficients, disturbance, occupancy
+and actuation. This distinction prevents a fixed generated
+cycle from being read as a production control trial.
+
+Timing qualification measures one owned process on the
+registered profile, including a 30-second per-operation
+deadline and a 14,400-second enclosing experiment limit.
+The 4,294,967,296-byte process memory scope is
+monitored through worker current and high-water
+measurements. Those resource readings are sampled, and
+the host does not guarantee continuously reserved memory.
+A hard stop leaves an observable status rather than an
+accepted duration for an operation that did not
+complete. The total source count and diagnostic outcomes
+for robustness inputs remain distinct from held-out
+criteria. Sparse zero-Hessian and thermal zero-Hessian
+cases can still have quadratic group charges. A base
+zero Hessian therefore does not always make the full
+epigraph problem a linear program. This difference is
+needed to understand why a specialized DAQP linear
+policy can be incompatible even when the source base
+has no curvature.
+
+\subsection{Peak conjugacy and failure-sensitive reference selection}\label{sec:directional-dual-test}
+
+Let \(r\) be an original residual vector for a single
+group, with row directions defined as in
+Section~\ref{sec:directional}. Define a directional
+maximum \(M(r)=\max_i\{c_{U,i}(r_i)_+,c_{L,i}(-r_i)_+\}\).
+Its sublevel set \(M(r)\leq t\) is the box
+\(\prod_i[-t/c_{L,i},t/c_{U,i}]\). The support of that
+set at a signed \(y\) is \(t\,p(y)\), where
+\begin{equation}\label{eq:directional-polar}
+  p(y)=\sum_i
+  \left\{\frac{(y_i)_+}{c_{U,i}}+
+               \frac{(-y_i)_+}{c_{L,i}}\right\}.
+\end{equation}
+That expression follows by maximizing each signed
+coordinate separately in the box. The quantity \(p(y)\)
+has cost per peak units and is nonnegative. Writing
+\(\psi(t)=a_gt+b_gt^2/2\) for \(t\geq0\), the conjugate
+of \(\psi(M(r))\) is obtained by maximizing
+\(t p(y)-\psi(t)\) over \(t\geq0\).
+This reduces to
+\begin{equation}\label{eq:directional-polar-conjugate}
+ (\psi\circ M)^*(y)=
+ \begin{cases}
+ (p(y)-a_g)_+^2/(2 b_g), & b_g>0,\\
+ 0, & b_g=0,\ p(y)\leq a_g,\\
+ +\infty, & b_g=0,\ p(y)>a_g.
+ \end{cases}
+\end{equation}
+When some original endpoints are absent, the
+interval-support term in the full row cost has
+its own domain restriction. A dual with an
+opposed absent-side sign cannot give a finite
+support value. The two contributions must be
+checked separately. Computing the quotient with
+an absent side represented by an extreme finite
+number would weaken this check and create a large
+incorrect virtual direction.
+
+The pure linear group therefore supplies an independent
+test on the shared dual budget. It is not equivalent
+to enforcing a price cap separately on each row.
+For example two distinct tight rows can have signed
+scaled magnitudes below \(a_g\) individually, yet
+their total polar mass can exceed the entire group
+price. Independent primal and dual recovery must
+preserve the term in Equation~\eqref{eq:directional-polar}
+at original cost and unit scale. A repaired dual
+vector makes an objective support contribution
+finite when the intended perturbation is numerically
+bounded. The size of that repair and stationarity
+of both raw and repaired vectors remain relevant.
+Repairing an arbitrarily inconsistent candidate
+would hide failure. Comparing using attained
+epigraph peak and local Fenchel defect can expose
+an error that an aggregate scalar objective would
+not independently identify \cite{rockafellar,boydconvex,nocedal}.
+
+In the grouped evidence each input admits exactly
+those reference variants determined by its
+curvature and price family. A missing plausible
+reference cannot be replaced by the same backend
+on a relaxed objective. When the original-space
+oracle fails, timed observations depending on
+it do not become qualified by reporting a
+finite native result. These distinctions matter
+in the scale comparisons because the operational
+reason to prefer a method is a completed acceptable
+forecast over the same objective. The observed
+negative primary score and exact proximal
+mathematics can both hold: a method can faithfully
+solve the stated physical model while failing
+to improve whole-operation time against a real
+admitted comparison.
+
+\subsection{Analytic control for shared peaks and unequal scale}\label{sec:directional-analytic-control}
+
+An exact two-coordinate calculation distinguishes sharing
+a peak from independently charging the same nominal prices.
+Take two positive residuals \(q_1=2\) and \(q_2=1\)
+in a common peak unit, with unit weights \(d_1=d_2=1\)
+and a pure linear \(a_g=1\). Put \(b_g=0\) in
+Equation~\eqref{eq:directional-threshold-energy}. Over the
+region \(1\leq t\leq 2\), derivative
+Equation~\eqref{eq:directional-threshold-slope} becomes
+\(1-(2-t)=t-1\). On \(0\leq t<1\) it is
+\(1-[(2-t)+(1-t)]=2t-2\). Both branches therefore
+select \(t=1\), including the equality boundary where
+one sorted prefix changes. The projected residual vector
+is \((1,1)\). If two independent linear penalties of
+unit price are substituted for the shared peak, the same
+unit metric gives \((1,0)\) by applying the two scalar
+lower-magnitude thresholds separately. The second coordinate
+is materially different even though the first coordinate
+and largest normalized departure agree. A diagnostic test
+which inspects only the peak would fail to detect that
+model substitution.
+
+The calculation also exposes why scaling must act on both
+the residual and the metric. Let the second coordinate be
+multiplied by \(d>0\) when converting its physical unit.
+The directional factor becomes \(c'_2=c_2/d\), and
+the diagonal metric becomes \(h'_2=h_2/d^2\) in the
+converted residual coordinate. Its scaled magnitude is
+\(c'_2 d|r_2|=c_2|r_2|\), and its effective weight
+is \(h'_2/(c'_2)^2=h_2/c_2^2\). The same threshold
+is therefore recovered when both maps are correct.
+Keeping the old metric after converting the physical
+coordinate changes the weighting of the group
+optimization, even if the resulting solver accepts
+all dimensions. Deliberately changing the directional
+factor without a unit conversion likewise modifies
+how a two-way tie is assigned within the peak. Such
+a modification is part of changing the preference
+policy, rather than a roundoff mitigation technique.
+
+For each compatible exact representation an independent
+oracle can test original-row value, peak cost, stationarity
+and signed multiplier equivalence. The small stored
+directional teaching case gives direct implementation
+evidence in this spirit. The derived two-coordinate
+calculation gives a separate model-level falsifier for
+the use of independent row costs. It makes a test of
+the intended mathematical semantics inspectable without
+interpreting a positive numerical status as a model
+statement. Conversely, demonstrating that these two
+formulations differ has no implication for relative
+time, because comparing their speed would conflate
+the distinct objectives. The meaningful same-objective
+tests are the archived matched comparisons with the
+directional epigraph and row-split views in their
+registered domains.
+
+The two-coordinate proof also clarifies the meaning of
+the half-open active prefix in a backend. A sorted
+magnitude exactly equal to the threshold contributes
+zero to its derivative. Selecting that prefix with
+either tie convention can produce the same theoretical
+projected vector. Fixed sorting and finite exact
+scaling still matter to reproducibility because a tie
+at arithmetic precision can occur even when physical
+input decimal representations differ. It is sensible
+to test deliberately identical breakpoints and nearby
+positive scales. It would be incorrect to turn those
+analytic checks into extra statistically independent
+timing samples. Their role is to constrain the
+construction and reveal a reproducible mismatch if the
+solvers implement different objectives.
+
+\subsection{Full primary denominator by model family}\label{sec:directional-results-detail}
+
+Let \(\mathcal B_j\) denote the set of registered compatible
+reference policies for held-out input \(j\).
+For an accepted method and input, let \(T_{p,j}\) be the
+median measured complete-operation time of policy \(p\).
+Let \(E_j\) represent the condition that every required
+compatible comparison supplies an accepted observation
+under the protocol. The primary score can then be written
+as
+\begin{equation}\label{eq:directional-full-score}
+ R_j=
+ \begin{cases}
+  1-T_{\mathrm{native},j}/\min_{p\in\mathcal B_j}T_{p,j},
+       & E_j\text{ holds},\\
+  -1, & E_j\text{ fails}.
+ \end{cases}
+\end{equation}
+The fallback score is a prespecified penalty for missing or
+unsuccessful eligible evidence. Its numerical value does
+not report a measured slowdown of 100 percent. It also
+need not be the smallest observed score, because a
+successful measured ratio can be more negative than the
+assigned failure score. Preserving the separate failure
+predicate is therefore important even when plotting the
+numeric values on one axis.
+
+Table~\ref{tab:directional-family} and Figure
+\ref{fig:directional-family-effects} show the entire 144-input
+held-out set by physical model family. Crosses identify
+assigned failure scores. Diamonds give descriptive family
+medians. The family grouping retains every admissible score
+and every unsuccessful assigned member, rather than
+dropping difficult inputs. The relation between descriptions
+for sparse and thermal cases also answers a different
+question from a balanced cross-family inference. The
+registered conclusion uses the combined population and
+its own seed-blocked interval. Recomputing a confidence
+interval for a family after seeing the outcomes is outside
+the original protocol.
+\input{study-diagnostics/directional-family.tex}
+\input{study-diagnostics/directional-family-effects.tex}
+
+The sparse family contributes \DirectionalSparseCount{} cases,
+\DirectionalSparseFailures{} failures and a descriptive median
+score of $\DirectionalSparseMedian\%$. The thermal family
+contributes \DirectionalThermalCount{} cases,
+\DirectionalThermalFailures{} failure and a median of
+$\DirectionalThermalMedian\%$.
+Failure crosses and accepted dots can appear at different
+positions relative to the family medians. A success-only
+quartile plot would conceal which plotted values were assigned
+by the protocol. Retaining assigned and measured values
+together with their visual markers shows why a single
+successful-run distribution cannot describe the full analysis.
+
+An additional scope issue is the mixture of base curvature
+and group price. Within the held-out sparse and thermal
+families a quadratic group case may still have a
+semidefinite base Hessian. The objective being convex does
+not mean that every sparse factorization or direct active-set
+backend accepts the lifted system. The table describes all
+kept family members, so both workload structure and
+compatible reference choice contribute to the distributions.
+Treating their medians as a causal effect of thermal
+physics would ignore the comparator profiles and the
+mixture of semidefinite cases. A causal comparison of
+family mechanisms would require matched graph and
+curvature perturbations across the same numerical
+boundaries. A family label does not establish that effect.
+
+The relative reduction has an asymmetric scale. A candidate
+which approaches zero time has reduction approaching one,
+but a large candidate-to-reference ratio is unbounded
+below. A negative family median can therefore have
+magnitude above one hundred percent while remaining a
+valid effect measure. Log transformations of raw durations
+could be useful secondary summaries. Changing the scale or
+the failed-pair treatment would alter the registered endpoint.
+The stratified plots preserve the ratio and every fixed
+failure score, while the table reports the independent
+failure count. This is important when the typical measured
+slowdown is more negative than the assigned failure score.
+
+The combined primary estimate is \PrimaryEstimate\% with
+limits \PrimaryLower\% and \PrimaryUpper\%. The
+\PrimaryFailed{} failed pairs independently violate the
+complete-accuracy-qualified condition. This is a strong
+negative timing result for the specified decision rule,
+without implying that every input is equally slow or that
+a published method dominates in every mathematically
+equivalent problem. A particularly high cost ratio might
+be associated with a slower native phase or a very fast
+alternative on that case. The data support a measured
+ratio against the selected reference and cannot assign
+one universal causal mechanism from the ratio alone.
+
+Table~\ref{tab:directional-baselines} and Figure
+\ref{fig:directional-reference-choice} retain the identity
+of the fastest compatible reference by model family.
+These counts explain why there is no single named
+baseline that represents every paired denominator.
+The row-split variant is available only on admitted
+linear groups. On other group prices the recorded
+reference can come from a different exact policy.
+A count of reference choices consequently combines
+practical compatibility with measured timings. It does
+not compare every policy on unconstrained access to
+exactly the same workload. The explicit no-reference
+category is essential for tracking the conditions in
+which the full measured comparison is undefined.
+\input{study-diagnostics/directional-baselines.tex}
+\input{study-diagnostics/directional-reference-choice.tex}
+
+Automatic proximal DAQP supplies \DirectionalAuto{} of the
+\DirectionalSelected{} references actually selected, including
+\DirectionalSparseAuto{} sparse and \DirectionalThermalAuto{} thermal cases.
+The other selections include direct and forced DAQP, compact
+epigraphs and both directional row-split settings. The nine
+no-reference cases retain the same family distribution as
+the assigned failures. The resulting primary statistic is
+a comparison with a per-input reference policy and cannot
+be interpreted as a comparison with only one fixed solver.
+
+The original grouped summary aggregates state transitions
+by split. Table~\ref{tab:directional-method-states}
+evaluates the complementary view on the same held-out
+observations, separating the method policy and its
+recorded state. A count of incompatible observations
+still occupies the observation inventory with its
+original reason. The accepted columns are counts of
+entire measured operations, not of accepted frames or
+procedural warmups. An oracle-failed count reflects that
+a common reference dependency was unavailable for some
+otherwise eligible measurements. This is distinct from
+a direct timed native failure. Where both candidate
+and references fail on a case, counting only the direct
+method failure would understate the missing inference
+on the paired result. The full matched population and
+its recorded failure rule preserve that distinction.
+\input{study-diagnostics/directional-method-states.tex}
+
+\subsection{Policy contrasts and unmeasured components}\label{sec:directional-ablation-detail}
+
+The proposed directional method changes both the principal
+linear algebra representation and its row-level nonlinear
+operation. A compact epigraph adds a decision variable
+for each group. A row-split reference can add affine rows
+for the finite sides while leaving the number of original
+decisions unaltered. The native formulation preserves the
+original row inventory and evaluates per-group targets
+separately. For distinct groups with sizes \(m_g\), a
+sorting-based threshold routine bounds its sorting work
+by \(O(\sum_g m_g\log m_g)\) comparisons and can use
+linear auxiliary storage for gathered directional weights
+and ordered values. This is an operation count for the
+threshold procedure. It is not a statement about dynamic
+memory allocator behavior, sparse factor costs, or
+the total native wall clock. Weighted sorting and
+threshold selection already have established numerical
+connections to projections onto norm balls and simplices
+\cite{weighted,duchi,condat,orthant}. A different
+threshold selection implementation would itself require
+proof of the identical finite-precision solution and
+independent performance measurements.
+
+Table~\ref{tab:directional-policies} compares paired
+complete-operation medians within the same solver family
+when both policies returned accepted medians on the same
+held-out input. The first two comparisons change a bundle
+of default versus fixed settings on epigraph and row-split
+representations. The third compares automatic and forced
+proximal DAQP behavior. The table uses the median of
+paired \(100(1-T_2/T_1)\) values, where \(T_1\) and
+\(T_2\) are the measured policy medians on the same
+input. Its pair counts differ because exact representation
+and policy eligibility differ across the full set.
+The complete registered primary score retains failures
+using Equation~\eqref{eq:directional-full-score}. The
+descriptive corresponding-policy analysis retains the
+number of surviving pairs and does not replace that score.
+\input{study-diagnostics/directional-policies.tex}
+
+The accepted default-to-fixed contrasts are
+$\DirectionalEpigraphEffect\%$ for \DirectionalEpigraphPairs{}
+epigraph pairs and $\DirectionalRowSplitEffect\%$ for
+\DirectionalRowSplitPairs{} row-split pairs.
+The automatic-to-forced proximal DAQP contrast is
+$\DirectionalProximalEffect\%$ for \DirectionalProximalPairs{} pairs.
+These signed effects describe
+the chosen direction of the comparison in each row.
+Because the available paired subsets differ, the magnitudes
+do not give a cross-solver ranking. Their consistent signs
+in these subsets show that strengthening a comparator
+definition by freezing a numerical mode can have a
+substantial timing effect even when the optimum is unchanged.
+
+The difference between an exact formula and measured
+component cost is especially important for time-critical
+control. The whole-call comparison can refute an
+improvement even when an internal scalar kernel is
+efficient. Conversely, reducing one observed time field
+could hide slower matrix handling or more iterations
+in an uncontrolled adapter. One targeted decomposition
+would hold the original numeric backend, input layout,
+allocated buffers, stop tests and output requirements
+fixed, and instrument every pass through the threshold
+and recovery routines. Another would isolate repeated
+vector update and factor preparation using matched
+factor reuse controls. The archived experiment contains
+grouped policy contrasts but does not contain these
+single-component interventions. The split of observed
+success, legitimate incompatibility and failed pair
+states should therefore guide what is investigated next
+without retroactive attribution.
+
+\subsection{Physical scope, uncertainty and reproducibility}\label{sec:directional-reproduction-detail}
+
+The synthetic thermal cases are based on deterministic
+physical recurrences and explicit feasibility policies.
+They let a numerical comparison work in interpretable
+units and keep the same forecasting population across
+methods. They do not include real building telemetry,
+occupancy or measured actuator performance. A field
+comparison would need model identification, independent
+control-loop observations, and a physical definition of
+comfort and hazard under disturbances. Similarly,
+conditioned random sparse inputs cover their recorded
+distributions. They cannot represent every structure
+arising in a different physical design. Predictive
+control and numerical benchmark theory supply the
+context for these external validity limits
+\cite{mayne,rawlings,dolan,cutest}.
+
+Reproduction should first match the committed directional
+study source and archived protocol, then read exactly the
+registered sources and observed outputs. The separate public
+archive contains original batches, full trials, source and
+package identities, and the grouped analysis. The source
+provenance in Section~\ref{sec:reproducibility} distinguishes
+those historical inputs from a current solver distribution.
+The method-specific diagnostics verify the complete archive
+identity and exact CSV members against the archive index.
+They reconcile the complete 210-source inventory and all
+recorded measured method dispositions against the frozen
+summary. Each primary case's source family and seed are
+matched by its exact archived input identifier. The
+confidence limits and failure scores remain the registered
+quantities rather than a regenerated analysis with a
+different random draw.
+
+The 7,560 archived CSV method rows reflect nine policies
+and four observations per input. Of these, 5,670 rows
+are measured method operations. The full raw journal
+additionally carries one oracle observation for each of
+the 210 inputs, yielding 7,770 records. The distinction
+between these denominators is necessary for reproducing
+the figure on outcomes and the grouped matched analysis.
+Neither a summary restricted to successful medians nor
+a count of accepted native frames can replace the
+complete recorded input population. The directional
+threshold supplies an exact representation of the
+modeled penalty within the specified convex fixed
+metric conditions. The complete repeated-forecast run
+does not establish the registered speedup on that
+population.
