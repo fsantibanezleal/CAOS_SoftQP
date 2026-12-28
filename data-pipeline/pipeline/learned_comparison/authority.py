@@ -36,6 +36,7 @@ _REQUIRED_FILES = frozenset({
     "docs/design/features/method-extension/registration-amendment-915.md",
     "docs/design/features/method-extension/registration-amendment-916.md",
     "docs/design/features/method-extension/registration-amendment-917.md",
+    "docs/design/features/method-extension/registration-amendment-918.md",
     "docs/contracts/schemas/softqp-learning-protocol.schema.json",
     "docs/contracts/schemas/softqp-learning-split.schema.json",
 }) | frozenset(
@@ -180,6 +181,11 @@ def _digest(value):
 
 def _read(root, path, expected):
     c.ensure(_hex(expected), "invalid independently expected I1 file hash")
+    worker = sys.modules.get("softqp_runtime_custody")
+    if worker is not None and hasattr(worker, "read_held_evidence"):
+        raw = worker.read_held_evidence(root, path, expected)
+        if raw is not None:
+            return raw
     file = c.safe_path(root, path, must_exist=True)
     c.ensure(file.is_file() and file.stat().st_size <= _LIMIT, "invalid bounded I1 evidence file")
     raw = file.read_bytes()

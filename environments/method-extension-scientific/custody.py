@@ -126,6 +126,7 @@ class HeldInventory:
         self.bound = {}
         self.roots = {}
         self.selected_roots = {}
+        self.evidence_roots = {}
         self.git_paths = {}
         self.owner_pid = os.getpid()
         self.owner_thread = threading.get_ident()
@@ -212,6 +213,7 @@ class HeldInventory:
             self.selected_roots[root] = (root_identity, {rel: row[1] for rel, row in expected.items()})
         if not selected:
             self.roots[kind] = (root, files.keys())
+        return root_identity
 
     def recheck_names(self):
         for kind, (root, keys) in self.roots.items():
@@ -223,6 +225,48 @@ class HeldInventory:
         current = Path(path).stat()
         require((current.st_dev, current.st_ino) == result[3], f"live origin inode changed: {path}")
         return result[:3]
+
+    def seal_evidence(self, root, references):
+        """Hold an exact, independently hash-pinned evidence set for this worker."""
+        self.require_owner()
+        root = Path(root)
+        require(root.is_absolute() and root.resolve(strict=True).parts == root.parts
+                and root not in self.evidence_roots, "invalid evidence root")
+        expected = {}
+        for rel, digest in references.items():
+            relative = Path(rel)
+            require(not relative.is_absolute() and ".." not in relative.parts
+                    and relative.as_posix() == rel, "invalid evidence path")
+            size = (root / relative).stat().st_size
+            require(0 < size <= 16 * 2**20 and len(digest) == 64
+                    and all(ch in "0123456789abcdef" for ch in digest), "invalid evidence identity")
+            expected[rel] = [size, digest]
+        identity = self.check(root, "i1-evidence", expected, selected=True)
+        require(identity is not None, "missing held evidence root identity")
+        data = {}
+        for rel, (_, digest) in expected.items():
+            path = root / rel
+            require(self.identify(path)[0:2] == ("i1-evidence", rel), "evidence custody differs")
+            raw = path.read_bytes()
+            require(hashlib.sha256(raw).hexdigest() == digest, "held evidence bytes differ")
+            data[rel] = (digest, raw)
+        self.evidence_roots[root] = identity, data
+
+    def read_evidence(self, root, relative, digest):
+        self.require_owner()
+        proof = self.evidence_roots.get(Path(root))
+        if proof is None:
+            return None
+        identity, data = proof
+        if relative not in data:
+            return None
+        require(data[relative][0] == digest, "held evidence digest differs")
+        handle = hold_handle(root, directory=True)
+        try:
+            require(handle_identity(handle) == identity, "held evidence root changed")
+        finally:
+            windows_files().CloseHandle(handle)
+        return data[relative][1]
 
     def matched_source_files(self, root, files):
         """Return only exact live source identities protected by our open handles."""

@@ -33,7 +33,7 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py"))
 COMMITTED_DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
-                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917))
+                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917, 918))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
@@ -806,6 +806,27 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
     sys.modules[guardian.__name__] = guardian
     try:
         if generation_binding is not None:
+            from pipeline.learned_comparison import authority as i1
+            policy_doc = json.loads(policy)
+            approval = policy_doc["approval"]
+            evidence_root = Path(approval["root"])
+            index_ref = approval["index"]
+            index = i1._json(i1._read(evidence_root, index_ref["path"], index_ref["sha256"]))
+            references = {index_ref["path"]: index_ref["sha256"]}
+            for ref in (index["registration"], index["review"], *index["evidence"].values()):
+                require(ref["path"] not in references, "duplicate I1 evidence reference")
+                references[ref["path"]] = ref["sha256"]
+            held.seal_evidence(evidence_root, references)
+            protocol_ref = policy_doc["protocol"]["ref"]
+            held.seal_evidence(Path(policy_doc["output_root"]),
+                               {protocol_ref["path"]: protocol_ref["sha256"]})
+
+            def read_held_evidence(root, path, digest):
+                require(live and os.getpid() == pid and sys.modules.get(guardian.__name__) is guardian,
+                        "I1 evidence worker differs")
+                return held.read_evidence(root, path, digest)
+
+            guardian.read_held_evidence = read_held_evidence
             storage_module, census, verify_native_census_live = census_scope
             census_scope = storage_module.registered_census_scope(
                 census, generation_binding, profile_sha256=args.expected_profile_sha256,
