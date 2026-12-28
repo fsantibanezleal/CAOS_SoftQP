@@ -18,7 +18,7 @@ SUPPORT = tuple("tests/" + name for name in (
     "test_candidate_runtime.py",
 ))
 DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
-                  for version in (904, 905, 906, 907, 908))
+                  for version in (904, 905, 906, 907, 908, 909))
 GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py",

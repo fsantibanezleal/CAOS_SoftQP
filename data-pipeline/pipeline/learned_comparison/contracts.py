@@ -32,9 +32,10 @@ from . import generation_validation_cache as _pure_cache
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "docs/contracts/schemas"
 DESIGN_MANIFEST_SHA256 = "e098010809f8b4cbb57f04e70279bf0b3f4aa90994be8a1ae022bbb52a4c7fb0"
-SOURCE_ENTROPY_PREFIX = (20261105, 908)
+SOURCE_ENTROPY_PREFIX = (20261105, 909)
 _FAILED_906_MANIFEST = "8c3a858d4ead2f65d4adb79f165bd9ad44c3df72efe84ee0515a9135e0b07870"
 _FAILED_907_MANIFEST = "966839bd914c83bddd9befa434da4d8c1d3774fb5850140958f83fd0e798232e"
+_FAILED_908_MANIFEST = "2730a39daff3dd9dc6b20003aa9fa811f990260026904c3f925978d96836a391"
 KINDS = tuple(
     "learning-" + s
     for s in (
@@ -1478,6 +1479,7 @@ def _protocol(payload, context, document):
     if not context.allow_fixture:
         old.add(_FAILED_906_MANIFEST)
         old.add(_FAILED_907_MANIFEST)
+        old.add(_FAILED_908_MANIFEST)
     ensure(
         set(payload["old_exclusions"]) == old and len(payload["old_exclusions"]) == len(old),
         "historical exclusion identity",

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 import ctypes
+import faulthandler
 from ctypes import wintypes
 import importlib
 from importlib.machinery import PathFinder, SourceFileLoader
@@ -31,7 +32,7 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py"))
 COMMITTED_DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
-                            for version in (904, 905, 906, 907, 908))
+                            for version in (904, 905, 906, 907, 908, 909))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
@@ -677,9 +678,12 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
             slot_record=dict(ordinal=ordinal,plan=json.loads(raw)["plan_sha256"],
                 slot=tuple(selected[key] for key in ("family","regime","split","unit")),
                 nonce=object(),bound=False,failed=False)
+            # Diagnostic only; the original full-operation deadline is unchanged.
+            faulthandler.dump_traceback_later(20, file=sys.stderr)
             try:
                 yield child
             finally:
+                faulthandler.cancel_dump_traceback_later()
                 original=sys.exception()
                 record=slot_record
                 active=None
