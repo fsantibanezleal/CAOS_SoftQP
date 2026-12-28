@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "docs/contracts/schemas"
 DESIGN_MANIFEST_SHA256 = "e098010809f8b4cbb57f04e70279bf0b3f4aa90994be8a1ae022bbb52a4c7fb0"
 SOURCE_ENTROPY_PREFIX = (20261105, 907)
+_FAILED_906_MANIFEST = "8c3a858d4ead2f65d4adb79f165bd9ad44c3df72efe84ee0515a9135e0b07870"
 KINDS = tuple(
     "learning-" + s
     for s in (
@@ -1473,8 +1474,10 @@ def _protocol(payload, context, document):
         "3d8eb822a6b31026c491b66cfb21f474b044a6ca3801074379243b8a3e7ca53f",
         "c82bf30bb53c7c10d464fc446bd2b99ee774b581dbe3f4dced86194e1fe54c6d",
     }
+    if not context.allow_fixture:
+        old.add(_FAILED_906_MANIFEST)
     ensure(
-        set(payload["old_exclusions"]) == old and len(payload["old_exclusions"]) == 3,
+        set(payload["old_exclusions"]) == old and len(payload["old_exclusions"]) == len(old),
         "historical exclusion identity",
     )
     if not context.allow_fixture:
