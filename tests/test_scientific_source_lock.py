@@ -11,6 +11,7 @@ import pytest
 
 import test_committed_runtime_source as committed_controls
 from test_committed_runtime_source import git, source
+from pipeline.learned_comparison import authority
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/build_scientific_source_lock.py"
 spec = importlib.util.spec_from_file_location("scientific_source_lock", SCRIPT)
@@ -57,6 +58,25 @@ def test_source_lock_binds_the_complete_committed_numerical_scope(product_repo, 
         lock_tool.write_lock(output, product, engine_root, lock)
     with pytest.raises(ValueError, match="outside"):
         lock_tool.write_lock(product / "lock.json", product, engine_root, lock)
+
+
+def test_scientific_authority_required_files_are_in_source_custody(product_repo, engine):
+    product, product_head = product_repo
+    engine_root, engine_head = engine
+    lock = lock_tool.build_lock(product, product_head, engine_root, engine_head)
+    assert authority._REQUIRED_FILES <= lock["files"].keys()
+    rows, _ = source.admitted_checkout(product, product_head)
+    assert authority._REQUIRED_FILES <= source.source_manifest(rows).keys()
+
+
+def test_required_registration_document_cannot_be_missing(product_repo, engine):
+    product, _ = product_repo
+    engine_root, engine_head = engine
+    git(product, "rm", source.DOCUMENTS[0])
+    git(product, "commit", "-qm", "Remove required document in excluded control")
+    head = git(product, "rev-parse", "HEAD")
+    with pytest.raises(ValueError, match="scope incomplete"):
+        lock_tool.build_lock(product, head, engine_root, engine_head)
 
 
 def test_adversarial_changed_engine_or_product_cannot_issue_lock(product_repo, engine):

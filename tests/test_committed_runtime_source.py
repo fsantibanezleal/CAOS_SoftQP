@@ -30,7 +30,8 @@ def repo(tmp_path):
     git(root, "config", "user.email", "fixture@example.invalid")
     git(root, "config", "core.autocrlf", "false")
     (root / ".gitattributes").write_bytes(b"* text=auto eol=lf\n")
-    paths = [prefix + "/control.py" for prefix in source.PREFIXES] + list(source.SUPPORT + source.GUARDS)
+    paths = [prefix + "/control.py" for prefix in source.PREFIXES] + list(
+        source.SUPPORT + source.DOCUMENTS + source.GUARDS)
     for name in paths:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
