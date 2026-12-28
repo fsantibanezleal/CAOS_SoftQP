@@ -83,6 +83,16 @@ class Basic(C.Structure):
 class FileId(C.Structure):
     _fields_=[('volume',C.c_ulonglong),('id',C.c_ubyte*16)]
 
+class UnicodeString(C.Structure):
+    _fields_=[('length',W.USHORT),('maximum',W.USHORT),('buffer',W.LPWSTR)]
+
+class ObjectAttributes(C.Structure):
+    _fields_=[('length',W.ULONG),('root',W.HANDLE),('name',C.POINTER(UnicodeString)),
+              ('attributes',W.ULONG),('security',C.c_void_p),('quality',C.c_void_p)]
+
+class IoStatus(C.Structure):
+    _fields_=[('status',C.c_void_p),('information',C.c_size_t)]
+
 @dataclass(frozen=True)
 class BorrowedLease:
     path: Path
@@ -119,6 +129,12 @@ class Native:
             f=getattr(self.k,name)
             f.argtypes=args
             f.restype=result
+        self.nt=C.WinDLL('ntdll')
+        self.nt.NtCreateFile.argtypes=[C.POINTER(W.HANDLE),W.ULONG,C.POINTER(ObjectAttributes),
+            C.POINTER(IoStatus),C.c_void_p,W.ULONG,W.ULONG,W.ULONG,W.ULONG,C.c_void_p,W.ULONG]
+        self.nt.NtCreateFile.restype=C.c_long
+        self.nt.RtlNtStatusToDosError.argtypes=[C.c_long]
+        self.nt.RtlNtStatusToDosError.restype=W.ULONG
         self.queries=0
         self.buffer=C.create_string_buffer(256*1024)
     def require(self,ok,message):
@@ -136,6 +152,22 @@ class Native:
         handle=self.k.CreateFileW(str(path),0xC0000000,1,None,3,0x02200000,None)
         self.require(handle!=INVALID,'generation frontier custody open failed')
         return handle
+    def create_directory(self,parent,name):
+        c.ensure(type(name) is str and name not in ('','.','..') and not any(x in name for x in '\\/:'),
+                 'generation directory leaf differs')
+        text=C.create_unicode_buffer(name)
+        length=len(name.encode('utf-16-le'))
+        label=UnicodeString(length,length+2,C.cast(text,W.LPWSTR))
+        attrs=ObjectAttributes(C.sizeof(ObjectAttributes),parent,C.pointer(label),0x40,None,None)
+        status=IoStatus()
+        handle=W.HANDLE()
+        # FILE_CREATE, FILE_DIRECTORY_FILE, synchronous I/O, open reparse point.
+        result=self.nt.NtCreateFile(C.byref(handle),0x100081,C.byref(attrs),C.byref(status),
+                                    None,0x10,3,2,0x200021,None,0)
+        if result<0:
+            raise C.WinError(self.nt.RtlNtStatusToDosError(result))
+        c.ensure(status.information==2,'generation directory was not newly created')
+        return handle.value
     def control_bytes(self,handle):
         old=C.c_longlong()
         self.require(self.k.SetFilePointerEx(handle,0,C.byref(old),1),'generation frontier position failed')
@@ -924,15 +956,25 @@ class DirectoryTransaction:
         self.handle=None
         self.finished=False
     @_guarded_hook
-    def created(self,pending):
+    def create_direct(self):
+        c.ensure(self.b.policy_version>=6 and self.pending is None,'invalid direct directory creation')
+        parent=self.b.records[self.target.parent].handle
+        handle=self.b.native.create_directory(parent,self.target.name)
+        self.created(self.target,handle)
+        self.directed()
+    @_guarded_hook
+    def created(self,pending,handle=None):
         self.b._healthy()
         c.ensure(self.pending is None,'generation directory temporary already registered')
         pending=Path(pending)
         c.ensure(pending.parent==self.target.parent and pending not in self.b.records,'generation pending directory path differs')
         self.pending=pending
-        self.handle=self.b.native.opened(pending,True)
+        self.handle=self.b.native.opened(pending,True) if handle is None else handle
         self.b.opened_count+=1
         row=self.b.native.inspect(pending,self.handle,True)
+        if handle is not None:
+            c.ensure(os.path.normcase(str(self.b.native.held_path(handle)))==os.path.normcase(str(pending)),
+                     'generation direct directory handle path differs')
         c.ensure(not self.b.native.namespace(self.handle),'generation pending directory is not empty')
         self.identity=row.identity
         self.b._refresh(pending.parent,{pending.name:self.identity})
@@ -957,10 +999,10 @@ class DirectoryTransaction:
         c.ensure(self.b.policy_version>=6 and self.pending==self.target and self.handle is not None
                  and self.b.native.ident(self.handle)==self.identity and not self.b.native.namespace(self.handle),
                  'generation direct directory identity changed')
-        self.close()
         row=self.b._open(self.target,True)
         c.ensure(row.identity==self.identity and not self.b.namespaces[self.target],
                  'generation direct directory physical identity differs')
+        self.close()
         self.b._refresh(self.target.parent,{self.target.name:self.identity})
         self.finished=True
     def close(self):

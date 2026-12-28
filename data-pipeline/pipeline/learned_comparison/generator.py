@@ -1183,9 +1183,7 @@ def _durable_directory(path):
     budget = storage.active()
     if getattr(budget, "policy_version", 0) >= 6:
         with budget.directory(path) as transaction:
-            path.mkdir()
-            transaction.created(path)
-            transaction.directed()
+            transaction.create_direct()
     elif getattr(budget, "policy_version", None) in (3, 4, 5, 6):
         with budget.directory(path) as transaction:
             pending = Path(tempfile.mkdtemp(dir=path.parent, prefix=".pending-dir-"))
@@ -1462,7 +1460,20 @@ def _campaign_row(journal, ordinal):
     return _campaign_bucket(journal, ordinal) / f"{ordinal:05d}.json"
 
 
+def _check_sharded_intent(journal, plan_sha256, predecessor, ordinal, entry):
+    attempt = _campaign_bucket(journal, ordinal) / f"attempt-{ordinal:05d}"
+    c._refuse_reparse(attempt)
+    c.ensure(attempt.is_dir() and {p.name for p in attempt.iterdir()} == {"intent.json"},
+             "campaign attempt inventory differs")
+    expected = c.canonical_bytes({
+        "plan_sha256": plan_sha256, "ordinal": ordinal, "predecessor": predecessor, **entry,
+    })
+    c.ensure(_campaign_file(attempt / "intent.json") == expected, "campaign intent chain differs")
+
+
 def _read_committed_row(context, protocol_ref, journal, plan_sha256, predecessor, ordinal, slot, entry):
+    if _journal_sharded():
+        _check_sharded_intent(journal, plan_sha256, predecessor, ordinal, entry)
     raw = _campaign_file(_campaign_row(journal, ordinal))
     row = _shape(_json(raw), {"schema", "plan_sha256", "ordinal", "predecessor", "result"},
                  "invalid campaign completion record")
@@ -1564,6 +1575,8 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             fresh_stage = False
             stage_proof = None
             if attempt.exists():
+                if _journal_sharded():
+                    _check_sharded_intent(journal, plan_sha256, predecessor, ordinal, entry)
                 c.ensure(in_flight is not None and _campaign_file(attempt / "intent.json") == intent
                          and in_flight["intent_sha256"] == c.digest(intent),
                          "campaign attempt lacks its independent intent identity")

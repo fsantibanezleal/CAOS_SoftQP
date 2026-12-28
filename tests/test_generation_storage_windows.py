@@ -815,3 +815,54 @@ def test_sharded_journal_rejects_foreign_bucket(tmp_path, monkeypatch):
     with pytest.raises(c.ContractError, match="unauthorized bucket"):
         fixture.run()
     assert fixture.draws == [0]
+
+
+@pytest.mark.parametrize("mutation", ["missing", "changed", "extra"])
+def test_sharded_resume_refuses_modified_committed_intent(tmp_path, monkeypatch, mutation):
+    import sys
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True, sharded_journal=True))
+    fixture = campaign_fixture(tmp_path, frontier_inplace=True)
+    fixture.run()
+    attempt = fixture.root / ".generation/bucket-000/attempt-00000"
+    intent = attempt / "intent.json"
+    if mutation == "missing":
+        intent.unlink()
+    elif mutation == "changed":
+        intent.write_bytes(b"changed")
+    else:
+        (attempt / "extra.json").write_bytes(b"extra")
+    with pytest.raises(c.ContractError, match="intent|inventory"):
+        fixture.run()
+    assert fixture.draws == [0]
+
+
+def test_sharded_directory_creation_holds_original_identity(tmp_path, monkeypatch):
+    root = tmp_path / "artifacts"
+    root.mkdir()
+    gov = tmp_path / "governance"
+    gov.mkdir()
+    frontier = gov / "frontier.json"
+    frontier.write_bytes(frontier_bytes())
+    frontier.with_name(frontier.name + ".lease").write_bytes(b"lease")
+    budget = GenerationBudget3([root], output=root, protected=[], frontier=frontier,
+                               frontier_inplace=True, direct_output=True, sharded_journal=True)
+    create = budget.native.create_directory
+    target = root / "owned"
+    observed = []
+
+    def intercept(parent, name):
+        handle = create(parent, name)
+        observed.append(budget.native.ident(handle))
+        with pytest.raises(OSError):
+            target.rename(root / "substitute")
+        return handle
+
+    monkeypatch.setattr(budget.native, "create_directory", intercept)
+    with budget.scope():
+        g._durable_directory(target)
+        assert budget.records[target].identity == observed[0]
+        budget.check()
+    assert target.is_dir()
+    assert budget.opened_count == budget.closed_count
