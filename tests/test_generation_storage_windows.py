@@ -504,3 +504,36 @@ def test_fresh_stage_refuses_changed_bytes_after_graph_validation(tmp_path, monk
     with pytest.raises(c.ContractError, match="changed staged bytes"):
         fixture.run()
     assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
+
+
+def test_private_stage_defers_public_writer_until_full_graph_admission(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    calls = []
+    original = g.stream.write_stream_artifact
+
+    def observed(*args, **kwargs):
+        calls.append(args[1])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(g.stream, "write_stream_artifact", observed)
+    assert fixture.run()["complete"]
+    assert not calls
+    assert (fixture.root / ".generation/00000.json").is_file()
+
+
+def test_private_stage_rejects_invalid_graph_before_ready(tmp_path, monkeypatch):
+    fixture = campaign_fixture(tmp_path)
+    original = g.stream.stream_document
+
+    def damaged(kind, *args, **kwargs):
+        document = original(kind, *args, **kwargs)
+        if kind == g.stream.FRAME:
+            document["content_sha256"] = "0" * 64
+        return document
+
+    monkeypatch.setattr(g.stream, "stream_document", damaged)
+    with pytest.raises(c.ContractError):
+        fixture.run()
+    assert not (fixture.root / ".generation/attempt-00000/ready.json").exists()
+    assert c.strict_loads(fixture.frontier.read_bytes())["next"] == 0
+    assert not (fixture.root / "fixture-N01-r0-train-u00").exists()

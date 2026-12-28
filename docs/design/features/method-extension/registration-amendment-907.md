@@ -27,3 +27,12 @@ contents are fsynced and final names are checked under live custody. This
 does not establish power-loss durability of the directory namespace. Recovery
 refuses missing or ambiguous files and never redraws a spent intent. The
 journal and frontier retain their separate write-through rename protocol.
+
+The first exact-final-namespace excluded control exceeded the 30-second
+limit at 31.265 seconds. Before scientific registration, the private stage
+writer was changed to defer duplicate public artifact admission until the
+complete staged graph is present. It retains the original fsync, file
+identity, hard-link and namespace custody checks. The full graph and each
+stored byte are independently checked before the ready receipt can be written.
+The public writer remains unchanged. A fresh exact-namespace control must pass
+before the replacement registration can be signed.
