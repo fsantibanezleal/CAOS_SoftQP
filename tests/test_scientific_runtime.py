@@ -15,6 +15,36 @@ VERIFY = runpy.run_path(str(TOOLS / "verify.py"))
 LEARNING = runpy.run_path(str(TOOLS / "learning_runtime.py"))
 
 
+def test_export_supervisor_requires_exact_timed_campaign(tmp_path):
+    import hashlib
+    import json
+    from types import SimpleNamespace
+
+    def raw(value):
+        return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+    def sha(value):
+        return hashlib.sha256(value).hexdigest()
+
+    policy = {"schema": "softqp.r4.generate-campaign-policy/7", "plan": {"sha256": "a" * 64},
+              "supervisor_root": str(tmp_path), "output_root": "output", "end": 5040, "max_wall_seconds": 86400}
+    request = {"plan_sha256": "a" * 64}
+    launch = raw(request), raw(policy)
+    campaign = {"request_sha256": sha(launch[0]), "policy_sha256": sha(launch[1]),
+                "plan_sha256": "a" * 64, "frontier_sha256": "b" * 64, "output_root": "output",
+                "supervisor_root": str(tmp_path), "first": 0, "end": 5040}
+    receipt = {"status": "registered-dispatch-observed", "cleanup": "owned-process-tree-closed",
+               "profile_sha256": "c" * 64, "total_seconds": 10, "campaign": campaign}
+    receipt_raw = raw(receipt)
+    (tmp_path / "receipt.json").write_bytes(receipt_raw)
+    args = SimpleNamespace(pack_export=True, expected_export_frontier_sha256="b" * 64,
+                           expected_export_supervisor_sha256=sha(receipt_raw), expected_profile_sha256="c" * 64)
+    assert VERIFY["export_bounds"](args, launch)[0] == 86390
+    args.expected_export_frontier_sha256 = "d" * 64
+    with pytest.raises(ValueError, match="exact fully timed"):
+        VERIFY["export_bounds"](args, launch)
+
+
 def test_learning_launch_binds_profile_roles_and_one_workspace(tmp_path):
     encode, digest, scope = (LEARNING[key] for key in ("encode", "digest", "learning_scope"))
     request = dict(schema="softqp.r4.learning-request/1", operation="train-model", method="learned_daqp",
@@ -264,7 +294,7 @@ def test_campaign_bounds_binds_independent_plan_and_resumed_prefix(tmp_path):
     frontier = ref("frontier.json", {"schema": "softqp.r4.generate-campaign-frontier/1",
                                       "plan_sha256": plan["sha256"], "next": 1})
     raw = {"schema": "softqp.r4.generate-campaign-request/1", "plan_sha256": plan["sha256"]}
-    policy = {"schema": "softqp.r4.generate-campaign-policy/6", "approval": {"root": str(tmp_path)},
+    policy = {"schema": "softqp.r4.generate-campaign-policy/7", "approval": {"root": str(tmp_path)},
               "plan": plan, "frontier": frontier, "end": 3, "max_wall_seconds": 90}
     args = SimpleNamespace(expected_profile_sha256=profile_sha)
     assert VERIFY["campaign_bounds"](args, (json.dumps(raw), json.dumps(policy)))[:3] == (1, 3, 90)

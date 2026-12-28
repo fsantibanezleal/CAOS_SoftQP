@@ -319,7 +319,7 @@ class GenerationBudget3:
     """Incremental owned writes plus complete admission/scientific-state barriers."""
     policy_version=3
     def __init__(self,roots,*,output,protected,frontier=None,limit=LIMIT,frontier_inplace=False,direct_output=False,
-                 sharded_journal=False):
+                 sharded_journal=False, packed_output=False):
         c.ensure(type(limit) is int and 0<limit<=LIMIT,'invalid generation artifact cap')
         raw=tuple(Path(p) for p in roots)
         forbidden=tuple(Path(p) for p in protected)
@@ -342,7 +342,9 @@ class GenerationBudget3:
                  'direct output requires held frontier custody')
         c.ensure(type(sharded_journal) is bool and (not sharded_journal or direct_output),
                  'sharded journal requires direct output')
-        self.policy_version=6 if sharded_journal else 5 if direct_output else 4 if frontier_inplace else 3
+        c.ensure(type(packed_output) is bool and (not packed_output or sharded_journal),
+                 'packed output requires sharded journal')
+        self.policy_version=7 if packed_output else 6 if sharded_journal else 5 if direct_output else 4 if frontier_inplace else 3
         self.limit=limit
         self.high_water=0
         self.total=0

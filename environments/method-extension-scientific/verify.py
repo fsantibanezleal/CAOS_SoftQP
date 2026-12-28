@@ -32,7 +32,7 @@ COMMITTED_SUPPORT = tuple("tests/" + name for name in (
     "test_native_labels.py", "test_native_runtime.py", "test_heldout_inputs.py", "runtime_config.py",
     "test_candidate_runtime.py"))
 COMMITTED_DOCUMENTS = tuple("docs/design/features/method-extension/registration-amendment-" + str(version) + ".md"
-                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912))
+                            for version in (904, 905, 906, 907, 908, 909, 910, 911, 912, 913))
 COMMITTED_GUARDS = tuple("environments/method-extension-scientific/" + name for name in (
     "build_profile.py", "verify.py", "custody.py", "controls.py", "learning_runtime.py",
     "native_runtime.py", "heldout_runtime.py", "committed_source.py", "evaluation_runtime.py")) + tuple(
@@ -260,7 +260,7 @@ def source_kind_allowed(stamp, fixture):
 def launch_inputs(args, stamp):
     fields = (args.request, args.expected_request_sha256, args.policy, args.expected_policy_sha256)
     if not any(fields):
-        require(not (getattr(args, "campaign", False) or getattr(args, "learning", False)
+        require(not (getattr(args, "campaign", False) or getattr(args, "pack_export", False) or getattr(args, "learning", False)
                      or getattr(args, "native", False) or getattr(args, "heldout", False)
                      or getattr(args, "candidate", False)
                      or getattr(args, "candidate_recover", False)
@@ -284,7 +284,7 @@ def campaign_bounds(args, launch):
     raw, governance = launch
     request, policy = json.loads(raw), json.loads(governance)
     require(request["schema"] == "softqp.r4.generate-campaign-request/1" and
-            policy["schema"] == "softqp.r4.generate-campaign-policy/6", "invalid fixed campaign request")
+            policy["schema"] == "softqp.r4.generate-campaign-policy/7", "invalid fixed campaign request")
     root = Path(policy["approval"]["root"]).resolve(strict=True)
     def referenced(name):
         ref = policy[name]
@@ -308,6 +308,33 @@ def campaign_bounds(args, launch):
     return first, end, seconds, entries
 
 
+def export_bounds(args, launch):
+    from hashlib import sha256
+    require(args.pack_export and launch and args.expected_export_frontier_sha256
+            and args.expected_export_supervisor_sha256, "pinned export inputs required")
+    raw, policy_raw = launch
+    request, policy = json.loads(raw), json.loads(policy_raw)
+    require(policy["schema"] == "softqp.r4.generate-campaign-policy/7"
+            and request["plan_sha256"] == policy["plan"]["sha256"], "export campaign policy differs")
+    root = Path(policy["supervisor_root"]).resolve(strict=True)
+    receipt = json.loads(load(root / "receipt.json", args.expected_export_supervisor_sha256))
+    campaign = receipt.get("campaign", {})
+    require(receipt["status"] == "registered-dispatch-observed"
+            and receipt.get("cleanup") == "owned-process-tree-closed"
+            and receipt["profile_sha256"] == args.expected_profile_sha256
+            and campaign.get("request_sha256") == sha256(raw).hexdigest()
+            and campaign.get("policy_sha256") == sha256(policy_raw).hexdigest()
+            and campaign.get("plan_sha256") == request["plan_sha256"]
+            and campaign.get("frontier_sha256") == args.expected_export_frontier_sha256
+            and campaign.get("output_root") == policy["output_root"]
+            and campaign.get("supervisor_root") == str(root)
+            and campaign.get("first") == 0 and campaign.get("end") == policy["end"],
+            "export requires the exact fully timed campaign")
+    remaining = policy["max_wall_seconds"] - receipt["total_seconds"]
+    require(0 < remaining <= 86400, "export campaign budget exhausted")
+    return remaining, policy
+
+
 def write_marker(root, name, data):
     staged = root / (name + ".pending")
     raw = json.dumps(data, allow_nan=False, sort_keys=True).encode()
@@ -325,8 +352,12 @@ def generation_storage_scope(args, launch):
     if launch is None:
         return None
     policy = json.loads(launch[1])
+    if getattr(args, "pack_export", False):
+        require(policy["schema"] == "softqp.r4.generate-campaign-policy/7" and not args.campaign,
+                "invalid pack export storage scope")
+        return None
     if policy.get("schema", "").startswith("softqp.r4.generate-"):
-        require(args.campaign and policy["schema"] == "softqp.r4.generate-campaign-policy/6",
+        require(args.campaign and policy["schema"] == "softqp.r4.generate-campaign-policy/7",
                 "scientific generation requires the version-2 durable campaign route")
     else:
         return None
@@ -1268,6 +1299,7 @@ def worker(args):
     extension_points_disabled()
     profile, stamp, manifest = configuration(args)
     launch = launch_inputs(args, stamp)
+    export_scope = export_bounds(args, launch) if args.pack_export else None
     if args.campaign:
         require(stamp["format"] == "softqp.product-runtime-custody/v2"
                 and "generation_native" in stamp,
@@ -1505,6 +1537,27 @@ def worker(args):
             ):
                 started = time.monotonic()
                 stage_file(args.run, stage, operation(), started)
+        elif args.pack_export:
+            from pipeline.learned_comparison import pack_export
+            guardian = ModuleType("softqp_pack_export_custody")
+            def verify_export_live():
+                require_owned_job()
+                require(not violations and args.pack_export and not args.campaign
+                        and held.identify(pack_export.__file__)[:2] == (
+                            "source", "data-pipeline/pipeline/learned_comparison/pack_export.py"),
+                        "pack export source/runtime custody differs")
+            guardian.verify_live = verify_export_live
+            require(guardian.__name__ not in sys.modules, "duplicate export custody")
+            sys.modules[guardian.__name__] = guardian
+            try:
+                verify_export_live()
+                observed = pack_export.export(args.policy, policy_sha256=args.expected_policy_sha256,
+                    frontier_sha256=args.expected_export_frontier_sha256,
+                    supervisor_sha256=args.expected_export_supervisor_sha256)
+                verify_export_live()
+                stage_file(args.run, "generate", {"inventory_sha256": observed}, started, limit=export_scope[0])
+            finally:
+                sys.modules.pop(guardian.__name__, None)
         else:
             limit = campaign_bounds(args, launch)[2] if args.campaign else LIMITS["generate"]
             stage_file(args.run, "generate", dispatch_registered(args, stamp, held, *launch, violations), started, limit=limit)
@@ -1579,8 +1632,13 @@ def supervise(args):
             and not sys.flags.optimize, "isolated no-site supervisor required")
     _, stamp, manifest = configuration(args)
     launch = launch_inputs(args, stamp)
+    pack_export = getattr(args, "pack_export", False)
+    export_scope = export_bounds(args, launch) if pack_export else None
+    if export_scope:
+        require(not args.run.is_relative_to(Path(export_scope[1]["output_root"])),
+                "export supervisor must be outside the product output")
     generation_policy = generation_storage_scope(args, launch)
-    require(sum((args.learning, args.campaign, args.native, args.native_fixture,
+    require(sum((args.learning, args.campaign, pack_export, args.native, args.native_fixture,
                  args.heldout, args.heldout_fixture or args.candidate or args.candidate_recover)) <= 1
             and not (args.candidate and args.candidate_recover)
             and not (args.learning_child or args.native_child or args.heldout_child
@@ -1614,6 +1672,7 @@ def supervise(args):
             require(args.tools is not None, "held-out software control requires admitted test tools")
         heldout_limit = 86400
     campaign = campaign_bounds(args, launch) if args.campaign else None
+    campaign_terminals = []
     protected = (args.source, args.profile, args.python.parents[1], args.base_python.parent, args.tools)
     require(not any(args.run.is_relative_to(root) for root in protected if root is not None),
             "qualification scratch is inside a protected input root")
@@ -1676,6 +1735,7 @@ def supervise(args):
                 limit = (recovery["max_wall_seconds"] + 10 if stage == "candidate-recovery"
                          else heldout_limit if stage == "heldout-inputs" else native_limit if stage == "native"
                          else LEARNING_LIMIT if stage == "learn"
+                         else export_scope[0] if stage == "generate" and export_scope
                          else campaign[2] if stage == "generate" and campaign else LIMITS[stage])
                 slot, finish, _, entries = campaign if stage == "generate" and campaign else (0, 0, 0, ())
                 slot_started = None
@@ -1738,6 +1798,9 @@ def supervise(args):
                                 supervisor_audit.check(imports_verified=True, force=True)
                                 require(time.monotonic() - slot_started < LIMITS["generate"],
                                         "source slot deadline exceeded")
+                                from hashlib import sha256
+                                terminal_raw = json.dumps(ended, allow_nan=False, sort_keys=True).encode()
+                                campaign_terminals.append(sha256(terminal_raw).hexdigest())
                                 slot += 1
                                 slot_started = None
                     if path.is_file() and slot == finish:
@@ -1800,6 +1863,35 @@ def supervise(args):
             result["fixture_only"] = True
         else:
             result["status"] = "software-qualification-pass" if launch is None else "registered-dispatch-observed"
+        if campaign:
+            from hashlib import sha256
+            policy = json.loads(launch[1])
+            frontier_path = Path(policy["approval"]["root"]) / policy["frontier"]["path"]
+            frontier_raw = frontier_path.read_bytes()
+            frontier = json.loads(frontier_raw)
+            require(len(campaign_terminals) == campaign[1] - campaign[0]
+                    and frontier["next"] == campaign[1] and frontier["attempt"] is None
+                    and frontier["plan_sha256"] == policy["plan"]["sha256"],
+                    "completed campaign frontier or timed terminals differ")
+            result["campaign"] = {
+                "request_sha256": sha256(launch[0]).hexdigest(),
+                "policy_sha256": sha256(launch[1]).hexdigest(),
+                "plan_sha256": policy["plan"]["sha256"], "output_root": policy["output_root"],
+                "supervisor_root": str(args.run), "first": campaign[0], "end": campaign[1],
+                "frontier_sha256": sha256(frontier_raw).hexdigest(),
+                "terminal_inventory_sha256": sha256(json.dumps(
+                    campaign_terminals, separators=(",", ":")).encode()).hexdigest(),
+            }
+        if export_scope:
+            from hashlib import sha256
+            policy = export_scope[1]
+            result["pack_export"] = {
+                "policy_sha256": sha256(launch[1]).hexdigest(),
+                "frontier_sha256": args.expected_export_frontier_sha256,
+                "supervisor_sha256": args.expected_export_supervisor_sha256,
+                "source_root": policy["output_root"],
+                "inventory_sha256": result["stages"]["generate"]["observed"]["inventory_sha256"],
+            }
     except BaseException as error:
         result.update(status="refused", error=f"{type(error).__name__}: {error}")
         if args.candidate and watchdog is not None:
@@ -1834,13 +1926,36 @@ def supervise(args):
             require(generation_policy is None or len(raw_receipt) <= 4 * 2**20,
                     "generation final receipt exceeds reserved bound")
             (args.run / "receipt.json").write_bytes(raw_receipt)
-    print(json.dumps({key: result[key] for key in ("status", "total_seconds", "profile_sha256")}))
+    if export_scope:
+        from hashlib import sha256
+        require(result["status"] == "registered-dispatch-observed"
+                and result.get("cleanup") == "owned-process-tree-closed"
+                and result["total_seconds"] < export_scope[0], "export did not finish within its budget")
+        terminal = {
+            "schema": "softqp.r4.pack-export-terminal/1", **result["pack_export"],
+            "campaign_seconds": export_scope[1]["max_wall_seconds"] - export_scope[0],
+            "export_seconds": result["total_seconds"], "cleanup": result["cleanup"],
+            "profile_sha256": result["profile_sha256"], "source_head": result["source_head"],
+            "export_supervisor_root": str(args.run), "export_supervisor_sha256": sha256(raw_receipt).hexdigest(),
+        }
+        terminal_raw = (json.dumps(terminal, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+        with (Path(terminal["source_root"]) / "pack-export-terminal.json").open("xb") as handle:
+            handle.write(terminal_raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        require(time.monotonic() - start < export_scope[0], "export terminal sealing exceeded its budget")
+        result["terminal_sha256"] = sha256(terminal_raw).hexdigest()
+    print(json.dumps({key: result[key] for key in ("status", "total_seconds", "profile_sha256", "terminal_sha256")
+                      if key in result}))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", action="store_true")
     parser.add_argument("--campaign", action="store_true")
+    parser.add_argument("--pack-export", action="store_true")
+    parser.add_argument("--expected-export-frontier-sha256")
+    parser.add_argument("--expected-export-supervisor-sha256")
     parser.add_argument("--learning", action="store_true")
     parser.add_argument("--learning-child", action="store_true")
     parser.add_argument("--heldout", action="store_true")

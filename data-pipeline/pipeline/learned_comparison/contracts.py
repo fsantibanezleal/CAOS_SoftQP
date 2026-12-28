@@ -32,11 +32,12 @@ from . import generation_validation_cache as _pure_cache
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS = ROOT / "docs/contracts/schemas"
 DESIGN_MANIFEST_SHA256 = "e098010809f8b4cbb57f04e70279bf0b3f4aa90994be8a1ae022bbb52a4c7fb0"
-SOURCE_ENTROPY_PREFIX = (20261105, 912)
+SOURCE_ENTROPY_PREFIX = (20261105, 913)
 _FAILED_906_MANIFEST = "8c3a858d4ead2f65d4adb79f165bd9ad44c3df72efe84ee0515a9135e0b07870"
 _FAILED_907_MANIFEST = "966839bd914c83bddd9befa434da4d8c1d3774fb5850140958f83fd0e798232e"
 _FAILED_908_MANIFEST = "2730a39daff3dd9dc6b20003aa9fa811f990260026904c3f925978d96836a391"
 _FAILED_909_MANIFEST = "5422d5443774ffb9487b3d769a64580a87629b58594696686c31de74de0320e0"
+_FAILED_912_MANIFEST = "a918b622806814dfd5478ca58a22de1f0fbb9d0546d69d9f69b95dac4b2bb6cb"
 _FAILED_911_MANIFEST = "7960a545bd75def276d7b8471ef5dd8238b5861b4ec195888acec2d3dbb7f1b5"
 _FAILED_910_MANIFEST = "342e8966be3eac217f72bbb07f54e9740d98ad150887dc88cd21b48692307255"
 KINDS = tuple(
@@ -1486,6 +1487,7 @@ def _protocol(payload, context, document):
         old.add(_FAILED_909_MANIFEST)
         old.add(_FAILED_910_MANIFEST)
         old.add(_FAILED_911_MANIFEST)
+        old.add(_FAILED_912_MANIFEST)
     ensure(
         set(payload["old_exclusions"]) == old and len(payload["old_exclusions"]) == len(old),
         "historical exclusion identity",

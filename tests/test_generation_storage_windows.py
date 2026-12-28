@@ -866,3 +866,28 @@ def test_sharded_directory_creation_holds_original_identity(tmp_path, monkeypatc
         budget.check()
     assert target.is_dir()
     assert budget.opened_count == budget.closed_count
+
+
+def test_packed_campaign_preserves_logical_bytes_and_refuses_tampering(tmp_path, monkeypatch):
+    import sys
+    from pipeline.learned_comparison import packed_sources as packs
+    original = GenerationBudget3
+    monkeypatch.setattr(sys.modules[__name__], "GenerationBudget3",
+                        lambda *a, **kw: original(*a, **kw, direct_output=True,
+                                                 sharded_journal=True, packed_output=True))
+    slots = (g.SourceSlot("N01", 0, "train", 0), g.SourceSlot("N12", 5, "train", 0))
+    fixture = campaign_fixture(tmp_path, slots=slots, frontier_inplace=True)
+    assert fixture.run()["complete"] and fixture.draws == [0, 1]
+    assert not (fixture.root / slots[0].source_id).exists()
+    row = c.strict_loads((fixture.root / ".generation/bucket-000/00000.json").read_bytes())
+    result = row["result"]
+    refs = (result["source"], *result["frames"])
+    records = packs.load(fixture.root, slots[0].source_id, result["pack"], refs)
+    assert list(records) == [r["path"] for r in refs]
+    assert all(c.digest(records[r["path"]]) == r["sha256"] for r in refs)
+    assert fixture.run()["complete"] and fixture.draws == [0, 1]
+    path = fixture.root / result["pack"]["path"]
+    path.write_bytes(path.read_bytes() + b"corruption")
+    with pytest.raises(c.ContractError, match="pack byte identity"):
+        fixture.run()
+    assert fixture.draws == [0, 1]

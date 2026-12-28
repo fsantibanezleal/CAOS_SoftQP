@@ -258,11 +258,13 @@ def _protocol(context, ref):
 def _load(context, ref, kind, protocol_ref):
     _sealed(context, ref, kind)
     root = phase._exact_directory(context.root)
-    # Use the existing call-local first-read snapshot after full exact-path checks.
-    path = c.safe_path(root, ref["path"], must_exist=True)
-    named = root.joinpath(*phase._path_parts(ref["path"]))
-    c.ensure(path.parts == named.parts, "stream reference path case or identity alias")
-    raw = c._snapshot_bytes(path, context)
+    from . import packed_sources
+    raw = packed_sources.lookup(root, ref["path"])
+    if raw is None:
+        path = c.safe_path(root, ref["path"], must_exist=True)
+        named = root.joinpath(*phase._path_parts(ref["path"]))
+        c.ensure(path.parts == named.parts, "stream reference path case or identity alias")
+        raw = c._snapshot_bytes(path, context)
     c.ensure(c.digest(raw) == ref["sha256"], "stream stored byte hash mismatch")
     document = _document(c.strict_loads(raw), context, protocol_ref)
     c.ensure(raw == c.canonical_bytes(document), "noncanonical stored stream bytes")
@@ -798,7 +800,10 @@ def read_stream_artifact(path, context, *, expected_sha256, **admission):
         with c._admission(context, fresh=True):
             root = phase._exact_directory(context.root)
             relative = c._requested_relative(path, root)
-            raw = phase._open_bytes(root, relative)
+            from . import packed_sources
+            raw = packed_sources.lookup(root, relative)
+            if raw is None:
+                raw = phase._open_bytes(root, relative)
             c.ensure(c.digest(raw) == expected_sha256, "stream artifact stored byte hash mismatch")
             document = c.strict_loads(raw)
             c.ensure(raw == c.canonical_bytes(document), "noncanonical stored stream document")
@@ -835,7 +840,7 @@ def write_stream_artifact(document, relative, context, *, _storage_transaction=N
             checksum = c.digest(raw)
             from . import generation_budget as storage
             budget = storage.active()
-            if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
+            if getattr(budget, "policy_version", None) in (3, 4, 5, 6, 7):
                 budget._require_tx(_storage_transaction)
                 _storage_transaction.validate(target, raw, "link")
             try:
@@ -873,7 +878,8 @@ def write_stream_artifact(document, relative, context, *, _storage_transaction=N
         raise c.ContractError("stream output unavailable or already reserved") from error
 
 
-def preflight_stream(context, *, descriptor_id, expected_descriptor_sha256):
+def preflight_stream(context, *, descriptor_id, expected_descriptor_sha256,
+                     expected_pack_export_terminal_sha256=None):
     phase._hash(expected_descriptor_sha256)
     try:
         with c._admission(context, fresh=True):
@@ -896,6 +902,9 @@ def preflight_stream(context, *, descriptor_id, expected_descriptor_sha256):
             )
             sources, frame_sources = _expect_descriptor(context, document)
             payload = document["payload"]
+            if not context.allow_fixture:
+                from .pack_export import verify_export
+                verify_export(context, payload, expected_pack_export_terminal_sha256)
             roles = {frame_id: source["split"] for frame_id, (source, _) in sources.items()}
             source_roles = {ref["artifact_id"]: roles[frame_id] for frame_id, ref in frame_sources.items()}
             label_roles = {
@@ -919,6 +928,8 @@ def preflight_stream(context, *, descriptor_id, expected_descriptor_sha256):
                 "descriptor": descriptor,
                 "protocol_ref": document["protocol_ref"],
                 "identities": {
+                    **({"pack_export_terminal_sha256": expected_pack_export_terminal_sha256}
+                       if not context.allow_fixture else {}),
                     **{
                         key: getattr(context, key)
                         for key in (

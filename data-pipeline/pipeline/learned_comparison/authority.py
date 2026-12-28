@@ -30,11 +30,13 @@ _REQUIRED_FILES = frozenset({
     "docs/design/features/method-extension/registration-amendment-910.md",
     "docs/design/features/method-extension/registration-amendment-911.md",
     "docs/design/features/method-extension/registration-amendment-912.md",
+    "docs/design/features/method-extension/registration-amendment-913.md",
     "docs/contracts/schemas/softqp-learning-protocol.schema.json",
     "docs/contracts/schemas/softqp-learning-split.schema.json",
 }) | frozenset(
     "data-pipeline/pipeline/learned_comparison/" + name
-    for name in ("authority.py", "contracts.py", "generator.py", "stream_inputs.py")
+    for name in ("authority.py", "contracts.py", "generator.py", "stream_inputs.py",
+                 "packed_sources.py", "pack_export.py")
 )
 _GENERATOR = "data-pipeline/pipeline/learned_comparison/generator.py"
 _SCIENTIFIC_PACKAGES = frozenset({

@@ -22,6 +22,7 @@ from . import contracts as c
 from . import stream_inputs as stream
 from . import generation_budget as storage
 from . import phase_inputs as phase
+from . import packed_sources as packs
 from .generation_storage_windows import BorrowedLease, GenerationBudget3
 from .authority import (
     ApprovalTrust,
@@ -960,6 +961,11 @@ def _write_private_stage(document, relative, context, scope):
     c.ensure((document.get("kind"), document.get("artifact_id"), relative)
              == (expected_kind, expected_id, expected_path), "private stage artifact differs")
     state["index"] += 1
+    if state.get("packed") is not None:
+        raw = c.canonical_bytes(document)
+        c.ensure(relative not in state["packed"], "duplicate packed source path")
+        state["packed"][relative] = raw
+        return c.digest(raw)
     root = context.root
     target = c.safe_path(root, relative, must_exist=False)
     c.ensure(not target.exists() and target.suffix == ".json", "private stage target already exists")
@@ -1041,7 +1047,7 @@ def _write_unit(unit, *, context, protocol_ref, directory, private_stage=False):
 
 
 _CAMPAIGN_REQUEST = "softqp.r4.generate-campaign-request/1"
-_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/6"
+_CAMPAIGN_POLICY = "softqp.r4.generate-campaign-policy/7"
 _CAMPAIGN_PLAN = "softqp.r4.generate-campaign-plan/1"
 _CAMPAIGN_FRONTIER = "softqp.r4.generate-campaign-frontier/1"
 _CAMPAIGN_ROW = "softqp.r4.generate-campaign-row/1"
@@ -1064,7 +1070,8 @@ def _storage_budget(policy, context, frontier=None):
         policy["artifact_roots"], output=context.root, frontier=frontier,
         protected=(*context.forbidden_roots, Path(sys.prefix), Path(sys.base_prefix), runtime,
                    Path(policy["supervisor_root"])),
-        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE, frontier_inplace=True, direct_output=True, sharded_journal=True,
+        limit=storage.LIMIT - storage.SUPERVISOR_ALLOWANCE, frontier_inplace=True, direct_output=True,
+        sharded_journal=True, packed_output=True,
     )
 
 
@@ -1144,7 +1151,7 @@ def _durable_write_bytes(path, raw, *, overwrite=False, transaction=None):
     budget = storage.active()
     frontier = budget is not None and path == budget.frontier
     pending_path = budget.pending_frontier if frontier else None
-    if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
+    if getattr(budget, "policy_version", None) in (3, 4, 5, 6, 7):
         budget._require_tx(transaction)
     if transaction is not None:
         transaction.validate(path, raw, "move")
@@ -1184,7 +1191,7 @@ def _durable_directory(path):
     if getattr(budget, "policy_version", 0) >= 6:
         with budget.directory(path) as transaction:
             transaction.create_direct()
-    elif getattr(budget, "policy_version", None) in (3, 4, 5, 6):
+    elif getattr(budget, "policy_version", None) in (3, 4, 5, 6, 7):
         with budget.directory(path) as transaction:
             pending = Path(tempfile.mkdtemp(dir=path.parent, prefix=".pending-dir-"))
             transaction.created(pending)
@@ -1271,6 +1278,10 @@ def _campaign_result(context, entry, source, frames, problem_hashes, source_reco
 def _campaign_result_refs(context, slot, entry, result):
     keys = {"slot", "request_sha256", "policy_sha256", "protocol_sha256", "registration_sha256",
             "generator_sha256", "source", "frames", "problem_hashes", "source_records"}
+    if "pack" in result:
+        keys.add("pack")
+    if getattr(storage.active(), "policy_version", 0) >= 7:
+        c.ensure("pack" in result, "campaign source pack is required")
     _shape(result, keys, "invalid campaign source receipt")
     c.ensure(all(result[key] == value for key, value in entry.items())
              and all(result[key] == getattr(context, key) for key in
@@ -1292,21 +1303,28 @@ def _campaign_result_refs(context, slot, entry, result):
 
 def _check_campaign_result(context, protocol_ref, slot, entry, result):
     refs = _campaign_result_refs(context, slot, entry, result)
+    records = packs.load(context.root, slot.source_id, result["pack"], refs) if "pack" in result else None
+    with packs.active(context.root, records) if records is not None else nullcontext():
+        _check_campaign_graph(context, protocol_ref, result, refs, packed=records is not None)
+    return refs
+
+
+def _check_campaign_graph(context, protocol_ref, result, refs, *, packed):
     admitted = replace(
         context, catalog={protocol_ref["artifact_id"]: protocol_ref, **{r["artifact_id"]: r for r in refs}},
         problem_hashes=result["problem_hashes"], source_records=result["source_records"],
     )
     for ref in refs:
-        path = c.safe_path(context.root, ref["path"], must_exist=True)
+        path = (context.root.joinpath(*c._relative_parts(ref["path"])) if packed
+                else c.safe_path(context.root, ref["path"], must_exist=True))
         observed = stream.read_stream_artifact(path, admitted, expected_sha256=ref["sha256"])
         c.ensure((observed.kind, observed.artifact_id) == (ref["kind"], ref["artifact_id"]),
                  "stored campaign artifact identity differs")
-    return refs
 
 
 def _storage_check(reason):
     budget = storage.active()
-    if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
+    if getattr(budget, "policy_version", None) in (3, 4, 5, 6, 7):
         budget.check(reason)
 
 
@@ -1334,7 +1352,15 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *
                  "direct output protocol differs")
     else:
         _durable_write(protocol_parent / protocol_parts[-1], protocol_raw)
-    _durable_directory(stage / slot.source_id)
+    packed = {} if getattr(budget, "policy_version", 0) >= 7 else None
+    if packed is None:
+        _durable_directory(stage / slot.source_id)
+    else:
+        if not (stage / ".packs").exists():
+            _durable_directory(stage / ".packs")
+        pack_parent = (stage / packs.relative(slot.source_id)).parent
+        if not pack_parent.exists():
+            _durable_directory(pack_parent)
     unit = make_unit()
     problem_hashes, source_records = _unit_hashes(unit)
     staged = replace(_stage_context(context, stage, protocol_ref),
@@ -1346,7 +1372,8 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *
         kinds = [stream.SOURCE, *([stream.FRAME] * slot.frame_count)]
         expected = [(kind, name, slot.source_id + "/" + name + ".json")
                     for kind, name in zip(kinds, ids, strict=True)]
-        _PRIVATE_STAGES[scope] = {"budget": budget, "root": stage, "expected": expected, "index": 0}
+        _PRIVATE_STAGES[scope] = {"budget": budget, "root": stage, "expected": expected, "index": 0,
+                                 "packed": packed}
     try:
         source, frames = _write_unit(unit, context=staged, protocol_ref=protocol_ref,
                                      directory=slot.source_id, private_stage=scope)
@@ -1356,10 +1383,24 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *
         if scope is not None:
             _PRIVATE_STAGES.pop(scope, None)
     result = _campaign_result(context, entry, source, frames, problem_hashes, source_records)
+    if packed is not None:
+        raw = packs.encode(slot.source_id, packed)
+        target = stage / packs.relative(slot.source_id)
+        with storage.writing(target, len(raw), expected_sha256=c.digest(raw), publication="direct") as transaction:
+            with target.open("x+b") as handle:
+                transaction.created(target, handle)
+                c.ensure(handle.write(raw) == len(raw), "source pack write was partial")
+                handle.flush()
+                os.fsync(handle.fileno())
+                transaction.flushed(handle)
+            transaction.directed()
+        result["pack"] = {"path": target.relative_to(stage).as_posix(), "sha256": c.digest(raw)}
+        _check_campaign_result(staged, protocol_ref, slot, entry, result)
+    else:
     # The stream writer already fsyncs and verifies each newly created file.
     # Recheck the complete graph and exact bytes without rewriting it.
-    for ref in _check_campaign_result(staged, protocol_ref, slot, entry, result):
-        i1._read(stage, ref["path"], ref["sha256"])
+        for ref in _check_campaign_result(staged, protocol_ref, slot, entry, result):
+            i1._read(stage, ref["path"], ref["sha256"])
     budget = storage.active()
     proof = None
     if type(budget) is GenerationBudget3:
@@ -1380,6 +1421,18 @@ def _read_published_exact(root, ref):
 def _publish_campaign_unit(context, protocol_ref, attempt, stage, slot, entry, result, *, fresh_stage=False,
                            stage_proof=None):
     budget = storage.active()
+    if getattr(budget, "policy_version", 0) >= 7:
+        c.ensure(stage == context.root and "pack" in result, "packed publication lacks custody")
+        proof = _STAGE_PROOFS.pop(stage_proof, None) if type(stage_proof) is _StageProof else None
+        verified = (fresh_stage and proof is not None and proof[0] is budget and proof[1] is context
+                    and proof[2:] == (c.canonical_bytes(protocol_ref), stage, slot, _digest(entry), _digest(result)))
+        if verified:
+            budget._require_live()
+            refs = _campaign_result_refs(context, slot, entry, result)
+            packs.load(context.root, slot.source_id, result["pack"], refs)
+        else:
+            _check_campaign_result(context, protocol_ref, slot, entry, result)
+        return
     direct = type(budget) is GenerationBudget3 and budget.policy_version >= 5
     c.ensure(not direct or stage == context.root, "direct output stage differs")
     proof = _STAGE_PROOFS.pop(stage_proof, None) if type(stage_proof) is _StageProof else None
@@ -1442,7 +1495,7 @@ def _release_committed_stage(stage, protocol_ref, result):
         for path in paths:
             path.unlink()
     for path in sorted(parents, key=lambda parent: len(parent.parts), reverse=True):
-        if getattr(budget, "policy_version", None) in (3, 4, 5, 6):
+        if getattr(budget, "policy_version", None) in (3, 4, 5, 6, 7):
             budget.remove_directory(path)
         else:
             path.rmdir()
@@ -1554,6 +1607,19 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
                                     for name in (f"{ordinal:05d}.json", f"attempt-{ordinal:05d}"))}
             c.ensure(all(path.name in known for path in journal.iterdir()),
                      "campaign journal contains an unauthorized successor or path")
+    if getattr(storage.active(), "policy_version", 0) >= 7:
+        pack_dir = context.root / ".packs"
+        c._refuse_reparse(pack_dir)
+        if pack_dir.exists():
+            allowed = {}
+            for i in range(min(start + 1, len(slots))):
+                path = context.root / packs.relative(slots[i].source_id)
+                allowed.setdefault(path.parent, set()).add(path.name)
+            for folder in pack_dir.iterdir():
+                c._refuse_reparse(folder)
+                c.ensure(folder in allowed and folder.is_dir()
+                         and all(path.name in allowed[folder] for path in folder.iterdir()),
+                         "campaign pack directory contains an unauthorized successor")
     for ordinal in range(start, end):
         check_time()
         slot, entry = slots[ordinal], entries[ordinal]
@@ -1599,7 +1665,9 @@ def _run_accounted_campaign(context, protocol_ref, *, plan_sha256, slots, entrie
             else:
                 c._refuse_reparse(context.root / slot.source_id)
                 c.ensure(in_flight is None and not (context.root / slot.source_id).exists()
-                         and not row_path.exists(),
+                         and not row_path.exists()
+                         and (getattr(storage.active(), "policy_version", 0) < 7
+                              or not (context.root / packs.relative(slot.source_id)).exists()),
                          "campaign source output has no authorized attempt")
                 if _journal_sharded() and not bucket.exists():
                     _durable_directory(bucket)
