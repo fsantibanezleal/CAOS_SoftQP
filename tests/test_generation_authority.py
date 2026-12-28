@@ -163,6 +163,20 @@ def test_exact_runtime_checker_bootstrap_has_no_site_initialization():
     assert "site.addsitedir" not in a._CHECK_BOOTSTRAP and "sys.path.append" in a._CHECK_BOOTSTRAP
 
 
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
+def test_checker_stdout_accepts_one_platform_line_ending(ending):
+    assert a._checker_result(b'{"read_only": true}' + ending) == {"read_only": True}
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"read_only": true}\r\n\r\n', b'{"read_\ronly": true}\n',
+    b'{"read_only": true}', b'{"read_only": true, "read_only": false}\r\n',
+])
+def test_checker_stdout_rejects_malformed_transport(raw):
+    with pytest.raises(c.ContractError):
+        a._checker_result(raw)
+
+
 def _source_request():
     return {"schema": "softqp.r4.generate-source-request/1",
             "slot": {"family": "N12", "regime": 0, "split": "train", "unit": 0}}

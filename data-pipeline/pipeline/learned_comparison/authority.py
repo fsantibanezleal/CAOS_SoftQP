@@ -318,6 +318,14 @@ def _piqp_wrapper_spec():
     return PathFinder.find_spec("piqp", sys.path)
 
 
+def _checker_result(raw):
+    """Decode the pinned checker's one-line stdout across Windows and POSIX."""
+    c.ensure(raw.count(b"\n") == 1 and raw.endswith(b"\n"), "invalid I1 checker stdout")
+    if raw.endswith(b"\r\n"):
+        raw = raw[:-2] + b"\n"
+    return c.strict_loads(raw)
+
+
 def _runtime(runtime, trust, dependency_lock_sha256, *, full=False):
     _shape(runtime, {"schema", "decision", "dependency_lock_sha256", "python_version",
                      "python_sha256", "packages", "worker_count", "profile", "profile_sha256",
@@ -379,7 +387,7 @@ def _runtime(runtime, trust, dependency_lock_sha256, *, full=False):
             "--profile", str(profile_root), "--expected-profile-sha256", runtime["profile_sha256"],
         ], input=checker_raw, capture_output=True, check=False, timeout=600)
         c.ensure(observed.returncode == 0, "active I1 runtime failed the full installed-file gate")
-        outcome = c.strict_loads(observed.stdout)
+        outcome = _checker_result(observed.stdout)
         c.ensure(outcome == {
             "distributions": len(profile["distributions"]),
             "full_source_files_checked": sum(row["source_file_count"] for row in profile["distributions"]),
