@@ -52,7 +52,7 @@ class _RegisteredCensus:
                          for name,callback in self.guardian_api.items()),
                  'registered native census capability is stale')
         self.verify_live()
-        self.binding.recheck()
+        self.binding.recheck_held()
 
 
 @contextmanager

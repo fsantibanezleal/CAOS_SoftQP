@@ -53,6 +53,28 @@ def test_native_expected_entry_cache_preserves_exact_wire_bytes(loader):
     loader._expected_entry.cache_clear()
 
 
+def test_held_byte_admission_rejects_mutation_and_closed_custody(loader, tmp_path, monkeypatch):
+    path = tmp_path / "held.dll"
+    path.write_bytes(b"admitted native bytes")
+    with loader.HeldFile(path) as held:
+        assert held.recheck_held() == held.recheck()
+        with pytest.raises(OSError):
+            path.write_bytes(b"replacement")
+        with pytest.raises(OSError):
+            path.rename(tmp_path / "other.dll")
+        for name, value in (("_held_facts", ()), ("_identity", (-1, -1))):
+            with monkeypatch.context() as patch:
+                patch.setattr(held, name, lambda value=value: value)
+                with pytest.raises(ValueError, match="custody or identity"):
+                    held.recheck_held()
+        with monkeypatch.context() as patch:
+            patch.setattr(held, "held_facts", (0, b"wrong volume and id"))
+            with pytest.raises(ValueError, match="path and held file identities"):
+                held._check_path_handle()
+    with pytest.raises(ValueError, match="custody or identity"):
+        held.recheck_held()
+
+
 @pytest.fixture(scope="module")
 def loader():
     return module()

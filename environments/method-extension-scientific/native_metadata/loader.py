@@ -98,6 +98,9 @@ def windows():
     signatures = {
         "CreateFileW": ([W.LPCWSTR, W.DWORD, W.DWORD, C.c_void_p, W.DWORD, W.DWORD, W.HANDLE], W.HANDLE),
         "CloseHandle": ([W.HANDLE], W.BOOL),
+        "GetFileInformationByHandleEx": ([W.HANDLE, C.c_int, C.c_void_p, W.DWORD], W.BOOL),
+        "ReadFile": ([W.HANDLE, C.c_void_p, W.DWORD, C.POINTER(W.DWORD), C.c_void_p], W.BOOL),
+        "SetFilePointerEx": ([W.HANDLE, C.c_int64, C.c_void_p, W.DWORD], W.BOOL),
         "GetModuleFileNameW": ([W.HMODULE, W.LPWSTR, W.DWORD], W.DWORD),
         "LoadLibraryExW": ([W.LPCWSTR, W.HANDLE, W.DWORD], W.HMODULE),
         "FreeLibrary": ([W.HMODULE], W.BOOL),
@@ -106,6 +109,20 @@ def windows():
         method = getattr(api, name)
         method.argtypes, method.restype = args, result
     return api
+
+
+class _FileId(C.Structure):
+    _fields_ = [("volume", C.c_uint64), ("id", C.c_ubyte * 16)]
+
+
+class _FileBasic(C.Structure):
+    _fields_ = [("creation", C.c_int64), ("access", C.c_int64), ("write", C.c_int64),
+                ("change", C.c_int64), ("attributes", W.DWORD)]
+
+
+class _FileStandard(C.Structure):
+    _fields_ = [("allocation", C.c_int64), ("eof", C.c_int64), ("links", W.DWORD),
+                ("pending", C.c_ubyte), ("directory", C.c_ubyte)]
 
 
 class HeldFile:
@@ -123,7 +140,11 @@ class HeldFile:
             raise OSError(C.get_last_error(), "native input read custody unavailable", str(self.path))
         try:
             self.identity = self._identity()
+            self.held_facts = self._held_facts()
+            self._check_path_handle()
             self.record = self._record()
+            require(self._held_facts() == self.held_facts and self._identity() == self.identity,
+                    "native input changed during initial byte admission")
         except BaseException:
             self.close()
             raise
@@ -133,16 +154,59 @@ class HeldFile:
         return facts.st_dev, facts.st_ino
 
     def _record(self):
-        with self.path.open("rb") as stream:
-            size = os.fstat(stream.fileno()).st_size
-            value = sha256()
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                value.update(block)
+        require(self.handle is not None and self.api.SetFilePointerEx(self.handle, 0, None, 0),
+                "native input held seek failed")
+        value, size = sha256(), 0
+        buffer, count = C.create_string_buffer(1024 * 1024), W.DWORD()
+        try:
+            while True:
+                require(self.api.ReadFile(self.handle, buffer, len(buffer), C.byref(count), None),
+                        "native input held read failed")
+                if not count.value:
+                    break
+                size += count.value
+                value.update(buffer.raw[:count.value])
+        finally:
+            require(self.api.SetFilePointerEx(self.handle, 0, None, 0), "native input held seek failed")
         return {"bytes": size, "sha256": value.hexdigest()}
 
-    def recheck(self):
-        require(self.handle is not None and self._identity() == self.identity and self._record() == self.record,
+    def _check_path_handle(self):
+        for part in (self.path, *self.path.parents):
+            require(not getattr(part.lstat(), "st_file_attributes", 0) & 0x400, "native input reparse path")
+        handle = self.api.CreateFileW(str(self.path), 0x80000000, 1, None, 3, 0x00200000, None)
+        require(handle != C.c_void_p(-1).value, "native input path custody unavailable")
+        try:
+            identity = _FileId()
+            require(self.api.GetFileInformationByHandleEx(handle, 18, C.byref(identity), C.sizeof(identity))
+                    and (identity.volume, bytes(identity.id)) == self.held_facts[:2],
+                    "native input path and held file identities differ")
+        finally:
+            require(self.api.CloseHandle(handle), "native input path handle close failed")
+
+    def _held_facts(self):
+        require(self.handle is not None, "native input handle closed")
+        identity, basic, standard = _FileId(), _FileBasic(), _FileStandard()
+        for kind, value in ((18, identity), (0, basic), (1, standard)):
+            require(self.api.GetFileInformationByHandleEx(self.handle, kind, C.byref(value), C.sizeof(value)),
+                    "native input held metadata unavailable")
+        require(not standard.pending and not standard.directory and not basic.attributes & 0x400,
+                "native input held object is not an ordinary file")
+        return (identity.volume, bytes(identity.id), basic.creation, basic.write, basic.change,
+                basic.attributes, standard.eof, standard.links)
+
+    def recheck_held(self):
+        """Reuse admitted bytes only while the original deny-write/delete handle is live."""
+        require(self.handle is not None and self._identity() == self.identity
+                and self._held_facts() == self.held_facts,
                 "native input custody or identity changed")
+        self._check_path_handle()
+        return dict(self.record)
+
+    def recheck(self):
+        require(self.handle is not None and self._identity() == self.identity
+                and self._held_facts() == self.held_facts and self._record() == self.record,
+                "native input custody or identity changed")
+        self._check_path_handle()
         return dict(self.record)
 
     def close(self):
@@ -455,6 +519,12 @@ class Binding:
         for held in (*self.files.values(), *self.dependencies):
             held.recheck()
 
+    def recheck_held(self):
+        require(not self.closed and _BINDINGS.get(self) == digest(canonical(self.record)), "native capability closed or foreign")
+        require({p.name for p in self.root.iterdir()} == set(self.record["members"]), "native subtree inventory changed")
+        for held in (*self.files.values(), *self.dependencies):
+            held.recheck_held()
+
     def close(self):
         with self.lock:
             if not self.closed:
@@ -631,7 +701,7 @@ class Census:
         """Compare every held object and exact admitted namespace in native code."""
         binding = self.binding
         with binding.lock:
-            binding.recheck()
+            binding.recheck_held()
             rows = tuple(held)
             require(len(rows) <= MAX_OBJECTS and len({r.path for r in rows}) == len(rows),
                     "native held path inventory differs")
@@ -684,7 +754,7 @@ class Census:
             require(result.visited_objects == len(rows) and result.visited_directories == directories
                     and result.namespace_entries == count and result.name_bytes == name_bytes,
                     "native partial namespace observation")
-            binding.recheck()
+            binding.recheck_held()
             return dict(objects=result.visited_objects, directories=result.visited_directories,
                         entries=result.namespace_entries, name_bytes=result.name_bytes, queries=result.queries)
 

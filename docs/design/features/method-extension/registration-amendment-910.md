@@ -33,3 +33,22 @@ pinning, the intent and the completion chain remain required. Missing or
 inconsistent bytes stop the run. The prior policy 3 path remains available
 only for historical controls. Independent review must challenge sharing,
 partial writes, identity substitution and native census after updates.
+
+## Held native dependency byte custody
+
+The first representative 910 excluded control refused at 78.266 seconds per
+source slot. Its 106 native dependencies total 417,791,656 bytes, and repeated
+binding checks rehashed them at every audit boundary. No scientific 910 slot
+was drawn. The revised path hashes each admitted file through its original
+read-only handle, which denies write and delete sharing. Each subsequent
+boundary checks the live handle's volume, file identity, metadata and link
+count, plus a separately opened path's full volume and file identity. Reparse
+ancestors and closed custody refuse. The complete scientific artifact census
+and all existing barriers remain in force. Full byte rechecks remain available.
+
+An excluded performance experiment completed a 32-frame slot in 10.344 seconds
+with 55,205 files and 10,086 directories in the representative namespace. It
+used a historical native receipt shim and a fixture guardian, so it cannot
+qualify the new committed runtime or issue scientific authority. A newly built,
+source-bound native receipt and independent full-profile control are required.
+The 30-second slot and 24-hour campaign limits remain unchanged.

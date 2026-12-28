@@ -506,7 +506,7 @@ def dispatch_registered(args, stamp, held, raw, policy, violations):
                         and re.fullmatch("[0-9a-f]{64}", args.expected_profile_sha256),
                         "native census guardian/profile binding changed")
                 require_owned_job()
-                generation_binding.recheck()
+                generation_binding.recheck_held()
                 kind, relative, identity = held.identify(generation_binding.root / "census.dll")
                 require((kind, relative, identity[1]) == (
                     "generation-native", "census.dll", record["members"]["census.dll"]["sha256"]
