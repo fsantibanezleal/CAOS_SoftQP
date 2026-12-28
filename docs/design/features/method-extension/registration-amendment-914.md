@@ -11,6 +11,8 @@ the original evidence and exclude the entire population. Never redraw it.
 The prospective namespace is [20261105, 914]. Scientific distributions,
 splits, methods, precision, metrics and acceptance thresholds remain unchanged.
 The 30-second source and 24-hour combined campaign/export limits remain.
+The protocol and split schemas admit the new prefix while retaining prior
+registered versions. Scientific exclusion validation includes the 913 manifest.
 
 For an isolated live campaign worker, hold the ordinary Git directory,
 configuration and applicable local object storage against write or deletion.

@@ -46,6 +46,10 @@ def test_protocol_requires_exact_scientific_exclusions(bundle, mutation):
     payload["old_exclusions"].append(c._FAILED_907_MANIFEST)
     payload["old_exclusions"].append(c._FAILED_908_MANIFEST)
     payload["old_exclusions"].append(c._FAILED_909_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_910_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_911_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_912_MANIFEST)
+    payload["old_exclusions"].append(c._FAILED_913_MANIFEST)
     if mutation == "missing":
         payload["old_exclusions"].pop()
     elif mutation == "duplicate":
@@ -53,7 +57,7 @@ def test_protocol_requires_exact_scientific_exclusions(bundle, mutation):
     elif mutation == "foreign":
         payload["old_exclusions"][-1] = "0" * 64
     elif mutation == "fixture":
-        del payload["old_exclusions"][-4:]
+        del payload["old_exclusions"][-8:]
         payload["source_entropy_prefix"] = [20261105, 903]
     context = SimpleNamespace(**{**vars(context), "allow_fixture": mutation == "fixture",
                                  "protocol_sha256": c.digest(c.canonical_bytes(payload))})
