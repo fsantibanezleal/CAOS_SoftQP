@@ -168,6 +168,23 @@ class Native:
             raise C.WinError(self.nt.RtlNtStatusToDosError(result))
         c.ensure(status.information==2,'generation directory was not newly created')
         return handle.value
+    def create_file(self,parent,name):
+        c.ensure(type(name) is str and name not in ('','.','..') and not any(x in name for x in '\\/:'),
+                 'generation file leaf differs')
+        text=C.create_unicode_buffer(name)
+        length=len(name.encode('utf-16-le'))
+        label=UnicodeString(length,length+2,C.cast(text,W.LPWSTR))
+        attrs=ObjectAttributes(C.sizeof(ObjectAttributes),parent,C.pointer(label),0x40,None,None)
+        status,handle=IoStatus(),W.HANDLE()
+        # Create a new non-directory leaf relative to the held parent.
+        result=self.nt.NtCreateFile(C.byref(handle),0xC0100000,C.byref(attrs),C.byref(status),
+                                    None,0x80,1,2,0x200060,None,0)
+        if result<0:
+            raise C.WinError(self.nt.RtlNtStatusToDosError(result))
+        if status.information!=2:
+            self.close(handle.value)
+            raise c.ContractError('generation file was not newly created')
+        return handle.value
     def control_bytes(self,handle):
         old=C.c_longlong()
         self.require(self.k.SetFilePointerEx(handle,0,C.byref(old),1),'generation frontier position failed')
@@ -850,6 +867,25 @@ class WriteTransaction:
         self.held=None
         self.finished=False
         self.flushed_ok=False
+    @_guarded_hook
+    def create_direct(self):
+        import msvcrt
+        c.ensure(self.publication=='direct' and self.pending is None and self.target.parent in self.b.records,
+                 'generation direct file creation lacks parent custody')
+        parent=self.b.records[self.target.parent].handle
+        handle=self.b.native.create_file(parent,self.target.name)
+        try:
+            fd=msvcrt.open_osfhandle(handle,os.O_RDWR | os.O_BINARY)
+        except BaseException:
+            self.b.native.close(handle)
+            raise
+        file=os.fdopen(fd,'r+b',buffering=0)
+        try:
+            self.created(self.target,file)
+        except BaseException:
+            file.close()
+            raise
+        return file
     @_guarded_hook
     def validate(self,target,raw,publication):
         self.b._healthy()

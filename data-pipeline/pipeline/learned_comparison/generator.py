@@ -1154,8 +1154,7 @@ def _write_campaign_ready(path, raw):
     c.ensure(path.is_relative_to(budget.output / ".generation") and path.suffix == ".json",
              "packed ready row outside generation journal")
     with storage.writing(path, len(raw), expected_sha256=c.digest(raw), publication="direct") as transaction:
-        with path.open("x+b") as handle:
-            transaction.created(path, handle)
+        with transaction.create_direct() as handle:
             c.ensure(handle.write(raw) == len(raw), "generation ready write was partial")
             handle.flush()
             os.fsync(handle.fileno())
@@ -1404,8 +1403,7 @@ def _stage_campaign_unit(context, protocol_ref, stage, slot, entry, make_unit, *
         raw = packs.encode(slot.source_id, packed)
         target = stage / packs.relative(slot.source_id)
         with storage.writing(target, len(raw), expected_sha256=c.digest(raw), publication="direct") as transaction:
-            with target.open("x+b") as handle:
-                transaction.created(target, handle)
+            with transaction.create_direct() as handle:
                 c.ensure(handle.write(raw) == len(raw), "source pack write was partial")
                 handle.flush()
                 os.fsync(handle.fileno())
