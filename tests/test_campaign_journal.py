@@ -45,6 +45,13 @@ def test_exclusive_journal_roundtrip_and_torn_tail(tmp_path):
     def read(data):
         return list(j.read_journal(io.BytesIO(data), plan_sha256="c" * 64, entries=[entry], receipt=receipt))
     assert read(raw)[0][2] == (row, pack)
+    offset = io.BytesIO(b"x" + raw)
+    offset.seek(1)
+    with pytest.raises(c.ContractError, match="start at zero"):
+        next(j.read_journal(offset, plan_sha256="c" * 64, entries=[entry], receipt=receipt))
+    with pytest.raises(c.ContractError, match="terminal receipt"):
+        next(j.read_journal(io.BytesIO(raw), plan_sha256="c" * 64, entries=[entry],
+                            receipt={**receipt, "sha256": "0" * 64}))
     for damaged in (raw[:-1], raw + b"x", raw[:j._HEADER.size + 2], b"", raw[:raw.find(j._MAGIC, 1)]):
         with pytest.raises(c.ContractError):
             read(damaged)

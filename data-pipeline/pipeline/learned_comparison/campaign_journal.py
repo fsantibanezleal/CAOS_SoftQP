@@ -123,11 +123,13 @@ def _entries(entries):
     return frozen
 
 
-def _identity(handle, path):
-    a, b = os.fstat(handle.fileno()), path.stat()
-    c.ensure(a.st_nlink == b.st_nlink == 1 and os.path.samestat(a, b)
-             and not getattr(b, "st_file_attributes", 0) & 0x400, "campaign journal identity changed")
-    return a.st_dev, a.st_ino, a.st_size
+def _identity(handle, path, native):
+    import msvcrt
+    held = msvcrt.get_osfhandle(handle.fileno())
+    row = native.inspect(path, held, False)
+    c.ensure(os.path.normcase(str(native.held_path(held))) == os.path.normcase(str(path)),
+             "campaign journal identity changed")
+    return *row.identity, row.size
 
 
 class CampaignJournal:
@@ -148,7 +150,7 @@ class CampaignJournal:
                 c.ensure(os.path.normcase(str(self.native.held_path(handle))) == os.path.normcase(str(part)),
                          "campaign journal ancestor identity differs")
             self.handle = _exclusive_writer(self.native, self.parents[-1], path.name)
-            self.identity = _identity(self.handle, path)
+            self.identity = _identity(self.handle, path, self.native)
         except BaseException:
             self.close()
             raise
@@ -164,7 +166,7 @@ class CampaignJournal:
     def _append(self, kind, payload):
         c.ensure(not self.failed and not self.handle.closed, "campaign journal is closed or failed")
         try:
-            before = _identity(self.handle, self.path)
+            before = _identity(self.handle, self.path, self.native)
             c.ensure(before == self.identity, "campaign journal length changed")
             raw = _record(kind, self.ordinal, self.previous, payload)
             pending, result = _decode(raw, self.previous, self.ordinal, self.pending, self.plan, self.row_previous, self.entries)
@@ -177,7 +179,7 @@ class CampaignJournal:
             os.fsync(self.handle.fileno())
             self.handle.seek(before[2])
             c.ensure(self.handle.read(len(frame)) == frame, "campaign journal readback differs")
-            after = _identity(self.handle, self.path)
+            after = _identity(self.handle, self.path, self.native)
             c.ensure(after[:2] == before[:2] and after[2] == before[2] + len(frame),
                      "campaign journal append identity differs")
             self.identity = after
@@ -211,7 +213,7 @@ class CampaignJournal:
 
 
 def read_journal(handle, *, plan_sha256, entries, receipt, byte_limit=_MAX_BYTES):
-    """Rows are untrusted until exhaustion verifies the externally held receipt."""
+    """Read an immutable, separately held stream against its external receipt."""
     c.ensure(_sha(plan_sha256) and type(byte_limit) is int and 0 < byte_limit <= _MAX_BYTES,
              "invalid campaign journal read scope")
     entries = _entries(entries)
@@ -219,6 +221,16 @@ def read_journal(handle, *, plan_sha256, entries, receipt, byte_limit=_MAX_BYTES
              and type(receipt["count"]) is int and receipt["count"] == len(entries)
              and type(receipt["bytes"]) is int and 0 < receipt["bytes"] <= byte_limit
              and _sha(receipt["sha256"]), "invalid campaign journal terminal receipt")
+    c.ensure(handle.tell() == 0, "campaign journal must start at zero")
+    digest = hashlib.sha256()
+    size = 0
+    while chunk := handle.read(1024 * 1024):
+        size += len(chunk)
+        c.ensure(size <= receipt["bytes"], "campaign journal exceeds terminal length")
+        digest.update(chunk)
+    c.ensure((size, digest.hexdigest()) == (receipt["bytes"], receipt["sha256"]),
+             "campaign journal terminal receipt differs")
+    handle.seek(0)
     previous = pending = row_previous = None
     digest = hashlib.sha256()
     ordinal = total = 0
